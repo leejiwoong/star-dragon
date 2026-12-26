@@ -1,0 +1,8 @@
+www/index.html -text
+*.keystore binary
+*.png binary
+*.apk binary
+*.jar binary
+android/gradlew text eol=lf
+*.yml text eol=lf
+*.mjs text eol=lf

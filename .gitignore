@@ -1,0 +1,11 @@
+node_modules/
+test/out/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.aab
+# 업로드 키는 절대 저장소에 넣지 않아요 (고정 디버그 키 star-dragon-debug.keystore 만 예외)
+*.keystore
+!android/app/star-dragon-debug.keystore

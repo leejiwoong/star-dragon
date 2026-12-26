@@ -1,0 +1,140 @@
+name: 별가루 용오름 빌드
+
+# 이 가지(star-dragon-store)에 올릴 때만 돌아요. 여름방학 채집왕 빌드와는 따로예요.
+# 결과물은 Actions 아티팩트로만 올려요. Release 는 만들지 않아요
+# (이 저장소의 '최신 Release' 는 채집왕 고정 다운로드 링크가 쓰고 있어요).
+on:
+  push:
+    branches: [star-dragon-store]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: star-dragon-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: 스모크 (크롬 · 소프트웨어 WebGL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 테스트 도구 설치
+        working-directory: test
+        run: npm install --no-audit --no-fund
+      - name: 스모크 테스트
+        working-directory: test
+        run: node smoke.mjs
+      - name: 결과·화면 올리기
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: star-dragon-smoke
+          path: test/out
+          retention-days: 14
+
+  build:
+    name: APK · AAB
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # 업로드 키 Secrets 가 있을 때만 서명해요. 채집왕 키와 섞이지 않게 이름 앞에 SD_ 를 붙였어요.
+      HAS_UPLOAD_KEY: ${{ secrets.SD_ANDROID_KEYSTORE_B64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: 버전 읽기
+        id: ver
+        run: |
+          echo "name=$(grep -oP "versionName '\K[^']+" android/app/build.gradle)" >> "$GITHUB_OUTPUT"
+          echo "code=$(grep -oP 'versionCode \K[0-9]+' android/app/build.gradle)" >> "$GITHUB_OUTPUT"
+
+      - name: 업로드 키 준비 (Secrets 가 있을 때만)
+        if: env.HAS_UPLOAD_KEY == 'true'
+        env:
+          KS_B64: ${{ secrets.SD_ANDROID_KEYSTORE_B64 }}
+        run: |
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          echo "SD_KEYSTORE_PATH=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+
+      - name: 시험 설치용 APK (고정 디버그 키)
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew --no-daemon assembleDebug
+
+      - name: 스토어용 AAB
+        working-directory: android
+        env:
+          SD_KEYSTORE_PASSWORD: ${{ secrets.SD_ANDROID_KEYSTORE_PASSWORD }}
+          SD_KEY_ALIAS: ${{ secrets.SD_ANDROID_KEY_ALIAS }}
+          SD_KEY_PASSWORD: ${{ secrets.SD_ANDROID_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon bundleRelease
+
+      - name: 결과물 점검 (패키지 · 버전 · 대상 SDK · 권한 없음)
+        run: |
+          set -e
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
+          "$BT/aapt2" dump badging "$APK" > badging.txt
+          head -5 badging.txt
+          grep -q "package: name='com.stardust.yongoreum' versionCode='${{ steps.ver.outputs.code }}' versionName='${{ steps.ver.outputs.name }}'" badging.txt
+          grep -q "targetSdkVersion:'36'" badging.txt
+          grep -q "application-label:'별가루 용오름'" badging.txt
+          if grep -q "uses-permission" badging.txt; then echo "권한이 생겼어요:"; grep "uses-permission" badging.txt; exit 1; fi
+          unzip -l "$APK" | grep -q "assets/index.html"
+          unzip -p "$APK" assets/index.html | cmp - www/index.html
+          unzip -l "$AAB" | grep -q "base/assets/index.html"
+          {
+            echo "### 별가루 용오름 ${{ steps.ver.outputs.name }} (versionCode ${{ steps.ver.outputs.code }})"
+            echo "- 패키지 com.stardust.yongoreum · 대상 SDK 36 · 최소 SDK 24 · 권한 없음"
+            echo "- APK $(stat -c%s "$APK") 바이트 (고정 디버그 키, 시험 설치용)"
+            echo "- AAB $(stat -c%s "$AAB") 바이트"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: AAB 서명 확인 (업로드 키가 있을 때)
+        if: env.HAS_UPLOAD_KEY == 'true'
+        run: |
+          jarsigner -verify android/app/build/outputs/bundle/release/app-release.aab | tee verify.txt
+          grep -q "jar verified" verify.txt
+          echo "- AAB: 업로드 키로 서명됨 (Play Console 에 올릴 수 있는 파일)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: AAB 서명 연습 (업로드 키가 없을 때 · 버리는 임시 키)
+        if: env.HAS_UPLOAD_KEY != 'true'
+        run: |
+          # 서명 절차가 되는지만 확인해요. 임시 키와 서명한 사본은 바로 지워요. 올라가는 AAB 는 서명 없는 원본이에요.
+          P=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/tmp.jks" -storepass "$P" -keypass "$P" -alias tmp -keyalg RSA -keysize 2048 -validity 1 -dname "CN=throwaway" >/dev/null 2>&1
+          cp android/app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/try.aab"
+          jarsigner -keystore "$RUNNER_TEMP/tmp.jks" -storepass "$P" -keypass "$P" "$RUNNER_TEMP/try.aab" tmp >/dev/null
+          jarsigner -verify "$RUNNER_TEMP/try.aab" | tee verify.txt
+          grep -q "jar verified" verify.txt
+          rm -f "$RUNNER_TEMP/tmp.jks" "$RUNNER_TEMP/try.aab"
+          echo "- AAB: **서명 없음** (업로드 키 Secrets 가 아직 없어요). 임시 키 서명 연습은 통과했고 그 파일은 지웠어요. 이 AAB 는 Play Console 에 올릴 수 없어요." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 파일 이름 정리
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/star-dragon-${{ steps.ver.outputs.name }}-debug.apk"
+          if [ "$HAS_UPLOAD_KEY" = "true" ]; then
+            cp android/app/build/outputs/bundle/release/app-release.aab "dist/star-dragon-${{ steps.ver.outputs.name }}-signed.aab"
+          else
+            cp android/app/build/outputs/bundle/release/app-release.aab "dist/star-dragon-${{ steps.ver.outputs.name }}-UNSIGNED.aab"
+          fi
+          ls -l dist
+
+      - name: 결과물 올리기 (Actions 아티팩트)
+        uses: actions/upload-artifact@v4
+        with:
+          name: star-dragon-${{ steps.ver.outputs.name }}-build-${{ github.run_number }}
+          path: dist
+          retention-days: 30

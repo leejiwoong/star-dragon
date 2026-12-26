@@ -1,0 +1,12 @@
+{
+  "name": "star-dragon-test",
+  "private": true,
+  "type": "module",
+  "description": "별가루 용오름 자동 스모크 테스트 (앱에는 들어가지 않아요)",
+  "scripts": {
+    "smoke": "node smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

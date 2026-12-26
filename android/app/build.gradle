@@ -1,0 +1,59 @@
+plugins {
+    id 'com.android.application'
+}
+
+// 업로드 키는 저장소에 없어요. CI가 Secrets(SD_ANDROID_*)를 받았을 때만 환경 변수로 넘겨 줘요.
+def uploadStore = System.getenv('SD_KEYSTORE_PATH')
+
+android {
+    namespace 'com.stardust.yongoreum'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.stardust.yongoreum'
+        minSdk 24
+        targetSdk 36
+        versionCode 6          // 1.4.0 설치 파일이 5였어요
+        versionName '1.5.0'    // www/index.html 의 app-version 과 같아야 해요 (test/smoke.mjs 가 확인)
+    }
+
+    // 게임은 www/index.html 한 파일이에요. 그대로 assets 로 넣어요.
+    sourceSets {
+        main { assets.srcDirs = ['../../www'] }
+    }
+
+    signingConfigs {
+        // 시험 설치용 고정 디버그 키(공개, 비밀 아님). 빌드마다 키가 바뀌면 덮어 설치가 안 돼서 저장소에 둬요.
+        debug {
+            storeFile file('star-dragon-debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+        if (uploadStore) {
+            upload {
+                storeFile file(uploadStore)
+                storePassword System.getenv('SD_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('SD_KEY_ALIAS')
+                keyPassword System.getenv('SD_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (uploadStore) signingConfig signingConfigs.upload
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
