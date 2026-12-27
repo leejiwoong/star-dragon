@@ -13,8 +13,27 @@ android {
         applicationId 'com.stardust.yongoreum'
         minSdk 24
         targetSdk 36
-        versionCode 6          // 1.4.0 설치 파일이 5였어요
-        versionName '1.5.0'    // www/index.html 의 app-version 과 같아야 해요 (test/smoke.mjs 가 확인)
+        versionCode 7          // 1.4.0 설치 파일이 5, 1.5.0이 6이었어요
+        versionName '1.6.0'    // www/index.html 의 app-version 과 같아야 해요 (test/smoke.mjs 가 확인)
+    }
+
+    // 빌드 두 갈래. 패키지 이름·버전·서명 키는 같아요.
+    //   noads : 광고 코드 없음, 권한 없음 (1.5.0과 같은 구성)
+    //   ads   : Google 광고 SDK(보상형 광고). 광고 ID 값은 android/gradle.properties 두 줄에서만 바꿔요.
+    flavorDimensions = ['monet']
+    productFlavors {
+        noads {
+            dimension 'monet'
+        }
+        ads {
+            dimension 'monet'
+            manifestPlaceholders = [sdAdmobAppId: project.property('sdAdmobAppId')]
+            resValue 'string', 'sd_rewarded_unit_id', project.property('sdRewardedUnitId')
+        }
+    }
+
+    buildFeatures {
+        resValues true
     }
 
     // 게임은 www/index.html 한 파일이에요. 그대로 assets 로 넣어요.
@@ -56,4 +75,9 @@ android {
         checkReleaseBuilds false
         abortOnError false
     }
+}
+
+dependencies {
+    // 광고 갈래에만 들어가요. Google Play 가족 자체 인증 광고 SDK 목록에 있는 SDK예요(store/ADS.md 3장).
+    adsImplementation 'com.google.android.gms:play-services-ads:25.6.0'
 }

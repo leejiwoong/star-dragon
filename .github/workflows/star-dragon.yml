@@ -1,7 +1,8 @@
 name: 별가루 용오름 빌드
 
 # main 에 올릴 때와 직접 돌릴 때(workflow_dispatch) 돌아요.
-# 차례: 스모크 → 시험 APK · 스토어용 AAB → 결과물 점검 → 시험 APK 프리릴리스(그 버전 릴리스가 아직 없을 때만).
+# 차례: 스모크 → 두 갈래(noads · ads) 시험 APK · 스토어용 AAB → 결과물 점검 → 시험 APK 프리릴리스(그 버전 릴리스가 아직 없을 때만).
+#   noads = 광고 없음, 권한 없음 · ads = Google 광고 SDK(보상형). 광고 ID 값은 android/gradle.properties 에 있어요.
 on:
   push:
     branches: [main]
@@ -44,27 +45,47 @@ jobs:
           retention-days: 14
 
   build:
-    name: APK · AAB
+    name: APK · AAB (noads · ads)
     needs: smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     outputs:
       name: ${{ steps.ver.outputs.name }}
       code: ${{ steps.ver.outputs.code }}
+      testads: ${{ steps.ver.outputs.testads }}
     env:
       # 업로드 키 Secrets 가 있을 때만 서명해요 (store/RELEASE.md 2장).
       HAS_UPLOAD_KEY: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
+      PKG: com.stardust.yongoreum
+      # 광고 갈래에 있어도 되는 권한. 여기에 없는 권한이 생기면 빌드가 멈춰요 (store/ADS.md 5장).
+      ADS_ALLOWED: >-
+        android.permission.INTERNET
+        android.permission.ACCESS_NETWORK_STATE
+        android.permission.WAKE_LOCK
+        android.permission.RECEIVE_BOOT_COMPLETED
+        android.permission.FOREGROUND_SERVICE
+        com.stardust.yongoreum.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-      - name: 버전 읽기
+      - name: 버전 · 광고 ID 종류 읽기
         id: ver
         run: |
           echo "name=$(grep -oP "versionName '\K[^']+" android/app/build.gradle)" >> "$GITHUB_OUTPUT"
           echo "code=$(grep -oP 'versionCode \K[0-9]+' android/app/build.gradle)" >> "$GITHUB_OUTPUT"
+          APPID=$(grep -oP '^sdAdmobAppId=\K.*' android/gradle.properties | tr -d '\r ')
+          UNIT=$(grep -oP '^sdRewardedUnitId=\K.*' android/gradle.properties | tr -d '\r ')
+          [ -n "$APPID" ] && [ -n "$UNIT" ]
+          echo "appid=$APPID" >> "$GITHUB_OUTPUT"
+          # Google 이 공개한 테스트용 ID 는 모두 ca-app-pub-3940256099942544 로 시작해요.
+          if [[ "$APPID" == ca-app-pub-3940256099942544* || "$UNIT" == ca-app-pub-3940256099942544* ]]; then
+            echo "testads=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "testads=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: 업로드 키 준비 (Secrets 가 있을 때만)
         if: env.HAS_UPLOAD_KEY == 'true'
@@ -74,69 +95,138 @@ jobs:
           echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
           echo "UPLOAD_KEYSTORE_PATH=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
 
-      - name: 시험 설치용 APK (고정 디버그 키)
+      - name: 시험 설치용 APK 두 갈래 (고정 디버그 키)
         working-directory: android
-        run: chmod +x gradlew && ./gradlew --no-daemon assembleDebug
+        run: chmod +x gradlew && ./gradlew --no-daemon assembleNoadsDebug assembleAdsDebug
 
-      - name: 스토어용 AAB
+      - name: 스토어용 AAB 두 갈래
         working-directory: android
         env:
           UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon bundleRelease
+        run: ./gradlew --no-daemon bundleNoadsRelease bundleAdsRelease
 
-      - name: 결과물 점검 (패키지 · 버전 · 대상 SDK · 권한 없음)
+      - name: 결과물 점검 (패키지 · 버전 · 대상 SDK · 권한 · 광고 ID 권한 없음)
+        env:
+          VER: ${{ steps.ver.outputs.name }}
+          CODE: ${{ steps.ver.outputs.code }}
+          APPID: ${{ steps.ver.outputs.appid }}
+          TESTADS: ${{ steps.ver.outputs.testads }}
         run: |
           set -e
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          APK=android/app/build/outputs/apk/debug/app-debug.apk
-          AAB=android/app/build/outputs/bundle/release/app-release.aab
-          "$BT/aapt2" dump badging "$APK" > badging.txt
-          head -5 badging.txt
-          grep -q "package: name='com.stardust.yongoreum' versionCode='${{ steps.ver.outputs.code }}' versionName='${{ steps.ver.outputs.name }}'" badging.txt
-          grep -q "targetSdkVersion:'36'" badging.txt
-          grep -q "application-label:'별가루 용오름'" badging.txt
-          if grep -q "uses-permission" badging.txt; then echo "권한이 생겼어요:"; grep "uses-permission" badging.txt; exit 1; fi
-          unzip -l "$APK" | grep -q "assets/index.html"
-          unzip -p "$APK" assets/index.html | cmp - www/index.html
-          unzip -l "$AAB" | grep -q "base/assets/index.html"
+          OUT=android/app/build/outputs
+          N_APK=$OUT/apk/noads/debug/app-noads-debug.apk
+          A_APK=$OUT/apk/ads/debug/app-ads-debug.apk
+          N_AAB=$OUT/bundle/noadsRelease/app-noads-release.aab
+          A_AAB=$OUT/bundle/adsRelease/app-ads-release.aab
+          ls -l "$N_APK" "$A_APK" "$N_AAB" "$A_AAB"
+
+          # 두 갈래 공통: 패키지, 버전, 대상 SDK, 앱 이름, 게임 파일이 www/index.html 과 같은지
+          for F in noads ads; do
+            APK=$OUT/apk/$F/debug/app-$F-debug.apk
+            AAB=$OUT/bundle/${F}Release/app-$F-release.aab
+            "$BT/aapt2" dump badging "$APK" > badging-$F.txt
+            head -3 badging-$F.txt
+            grep -q "package: name='$PKG' versionCode='$CODE' versionName='$VER'" badging-$F.txt
+            grep -q "targetSdkVersion:'36'" badging-$F.txt
+            grep -q "application-label:'별가루 용오름'" badging-$F.txt
+            unzip -p "$APK" assets/index.html | cmp - www/index.html
+            unzip -p "$AAB" base/assets/index.html | cmp - www/index.html
+            grep -oP "^uses-permission(-sdk-23)?: name='\K[^']+" badging-$F.txt | sort -u > perms-$F.txt || true
+          done
+
+          # noads: 권한 0개, 광고 코드 없음
+          if [ -s perms-noads.txt ]; then echo "noads 갈래에 권한이 생겼어요:"; cat perms-noads.txt; exit 1; fi
+          if unzip -p "$N_AAB" base/manifest/AndroidManifest.xml | grep -a -q "uses-permission"; then echo "noads AAB 에 권한이 있어요"; exit 1; fi
+          for D in $(unzip -Z1 "$N_APK" | grep -E '^classes[0-9]*\.dex$'); do
+            if unzip -p "$N_APK" "$D" | grep -a -q "com/google/android/gms/ads"; then echo "noads 갈래에 광고 코드가 들어 있어요 ($D)"; exit 1; fi
+          done
+          if "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$N_APK" | grep -q "com.google.android.gms.ads"; then echo "noads 갈래에 광고 설정이 들어 있어요"; exit 1; fi
+
+          # ads: 허용한 권한만, 광고 ID 권한 없음, 인터넷 권한은 있음, 광고 앱 ID 가 설정 파일 값과 같음
+          echo "ads 갈래 권한:"; cat perms-ads.txt
+          BAD=0
+          while read -r P; do
+            [ -z "$P" ] && continue
+            case " $ADS_ALLOWED " in *" $P "*) ;; *) echo "허용하지 않은 권한: $P"; BAD=1 ;; esac
+          done < perms-ads.txt
+          [ "$BAD" = 0 ]
+          if grep -q -e "AD_ID" -e "ADSERVICES" perms-ads.txt; then echo "광고 ID · 광고 서비스 권한이 남아 있어요"; exit 1; fi
+          grep -qx "android.permission.INTERNET" perms-ads.txt
+          if unzip -p "$A_AAB" base/manifest/AndroidManifest.xml | grep -a -q -e "com.google.android.gms.permission.AD_ID" -e "ACCESS_ADSERVICES"; then echo "ads AAB 에 광고 ID · 광고 서비스 권한이 남아 있어요"; exit 1; fi
+          unzip -p "$A_AAB" base/manifest/AndroidManifest.xml | grep -a -q "android.permission.INTERNET"
+          "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$A_APK" > manifest-ads.txt
+          grep -q "com.google.android.gms.ads.APPLICATION_ID" manifest-ads.txt
+          grep -q -F "$APPID" manifest-ads.txt
+
+          # 서명: 두 APK 가 저장소의 고정 디버그 키로 서명됐는지, 1.5.0 시험 APK 와 같은 키인지(같으면 덮어 설치할 수 있어요)
+          KEY=$(keytool -list -v -keystore android/app/star-dragon-debug.keystore -storepass android 2>/dev/null | grep -oP 'SHA256: \K\S+' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+          cert() { "$BT/apksigner" verify --print-certs "$1" | grep -oP 'Signer #1 certificate SHA-256 digest: \K\S+'; }
+          C_N=$(cert "$N_APK"); C_A=$(cert "$A_APK")
+          echo "디버그 키 $KEY / noads $C_N / ads $C_A"
+          [ "$KEY" = "$C_N" ] && [ "$KEY" = "$C_A" ]
+          OLD_NOTE="1.5.0 시험 APK 를 받지 못해 비교하지 못했어요"
+          if curl -fsSL -o "$RUNNER_TEMP/old.apk" "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.5.0/star-dragon-1.5.0-debug.apk"; then
+            C_OLD=$(cert "$RUNNER_TEMP/old.apk")
+            [ "$C_OLD" = "$C_N" ]
+            OLD_NOTE="1.5.0 시험 APK(v1.5.0 릴리스)와 서명 인증서가 같아요"
+          fi
+
           {
-            echo "### 별가루 용오름 ${{ steps.ver.outputs.name }} (versionCode ${{ steps.ver.outputs.code }})"
-            echo "- 패키지 com.stardust.yongoreum · 대상 SDK 36 · 최소 SDK 24 · 권한 없음"
-            echo "- APK $(stat -c%s "$APK") 바이트 (고정 디버그 키, 시험 설치용)"
-            echo "- AAB $(stat -c%s "$AAB") 바이트"
+            echo "### 별가루 용오름 $VER (versionCode $CODE)"
+            echo "- 패키지 $PKG · 대상 SDK 36 · 최소 SDK 24 · 게임 파일은 두 갈래 모두 www/index.html 과 같아요"
+            echo "- noads: 권한 0개, 광고 코드 없음 · APK $(stat -c%s "$N_APK") 바이트 · AAB $(stat -c%s "$N_AAB") 바이트"
+            echo "- ads: 권한 $(wc -l < perms-ads.txt)개 ($(paste -sd' ' perms-ads.txt)) · 광고 ID 권한 없음 · APK $(stat -c%s "$A_APK") 바이트 · AAB $(stat -c%s "$A_AAB") 바이트"
+            echo "- 서명: 두 시험 APK 모두 저장소의 고정 디버그 키 · $OLD_NOTE"
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$TESTADS" = "true" ]; then
+            echo "::warning title=광고 ID 가 테스트용이에요::ads 갈래에 Google 공개 테스트 광고 ID 가 들어 있어요. 이 AAB 는 스토어에 올리면 안 돼요. 실제 ID 는 android/gradle.properties 두 줄에서 바꿔요 (store/ADS.md 8장)."
+            echo "- **경고: ads 갈래의 광고 ID 가 테스트용이에요.** 수익이 나지 않고, 이 AAB 는 스토어에 올리면 안 돼요. 파일 이름에 TESTADS 를 붙였어요." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: AAB 서명 확인 (업로드 키가 있을 때)
         if: env.HAS_UPLOAD_KEY == 'true'
         run: |
-          jarsigner -verify android/app/build/outputs/bundle/release/app-release.aab | tee verify.txt
-          grep -q "jar verified" verify.txt
-          echo "- AAB: 업로드 키로 서명됨 (Play Console 에 올릴 수 있는 파일)" >> "$GITHUB_STEP_SUMMARY"
+          set -e
+          for F in noads ads; do
+            jarsigner -verify android/app/build/outputs/bundle/${F}Release/app-$F-release.aab | tee verify-$F.txt
+            grep -q "jar verified" verify-$F.txt
+          done
+          echo "- AAB: 업로드 키로 서명됨" >> "$GITHUB_STEP_SUMMARY"
 
       - name: AAB 서명 연습 (업로드 키가 없을 때 · 버리는 임시 키)
         if: env.HAS_UPLOAD_KEY != 'true'
         run: |
+          set -e
           # 서명 절차가 되는지만 확인해요. 임시 키와 서명한 사본은 바로 지워요. 올라가는 AAB 는 서명 없는 원본이에요.
           P=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)
           keytool -genkeypair -keystore "$RUNNER_TEMP/tmp.jks" -storepass "$P" -keypass "$P" -alias tmp -keyalg RSA -keysize 2048 -validity 1 -dname "CN=throwaway" >/dev/null 2>&1
-          cp android/app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/try.aab"
-          jarsigner -keystore "$RUNNER_TEMP/tmp.jks" -storepass "$P" -keypass "$P" "$RUNNER_TEMP/try.aab" tmp >/dev/null
-          jarsigner -verify "$RUNNER_TEMP/try.aab" | tee verify.txt
-          grep -q "jar verified" verify.txt
-          rm -f "$RUNNER_TEMP/tmp.jks" "$RUNNER_TEMP/try.aab"
-          echo "- AAB: **서명 없음** (업로드 키 Secrets 가 아직 없어요). 임시 키 서명 연습은 통과했고 그 파일은 지웠어요. 이 AAB 는 Play Console 에 올릴 수 없어요." >> "$GITHUB_STEP_SUMMARY"
+          for F in noads ads; do
+            cp android/app/build/outputs/bundle/${F}Release/app-$F-release.aab "$RUNNER_TEMP/try.aab"
+            jarsigner -keystore "$RUNNER_TEMP/tmp.jks" -storepass "$P" -keypass "$P" "$RUNNER_TEMP/try.aab" tmp >/dev/null
+            jarsigner -verify "$RUNNER_TEMP/try.aab" | tee verify-$F.txt
+            grep -q "jar verified" verify-$F.txt
+            rm -f "$RUNNER_TEMP/try.aab"
+          done
+          rm -f "$RUNNER_TEMP/tmp.jks"
+          echo "- AAB 두 개: **서명 없음** (업로드 키 Secrets 가 아직 없어요). 임시 키 서명 연습은 둘 다 통과했고 그 파일은 지웠어요. 이 AAB 는 Play Console 에 올릴 수 없어요." >> "$GITHUB_STEP_SUMMARY"
 
       - name: 파일 이름 정리
+        env:
+          VER: ${{ steps.ver.outputs.name }}
+          TESTADS: ${{ steps.ver.outputs.testads }}
         run: |
+          set -e
+          OUT=android/app/build/outputs
+          T=""; [ "$TESTADS" = "true" ] && T="-TESTADS"
+          S="UNSIGNED"; [ "$HAS_UPLOAD_KEY" = "true" ] && S="signed"
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/star-dragon-${{ steps.ver.outputs.name }}-debug.apk"
-          if [ "$HAS_UPLOAD_KEY" = "true" ]; then
-            cp android/app/build/outputs/bundle/release/app-release.aab "dist/star-dragon-${{ steps.ver.outputs.name }}-signed.aab"
-          else
-            cp android/app/build/outputs/bundle/release/app-release.aab "dist/star-dragon-${{ steps.ver.outputs.name }}-UNSIGNED.aab"
-          fi
+          cp $OUT/apk/noads/debug/app-noads-debug.apk "dist/star-dragon-$VER-noads-debug.apk"
+          cp $OUT/apk/ads/debug/app-ads-debug.apk "dist/star-dragon-$VER-ads$T-debug.apk"
+          cp $OUT/bundle/noadsRelease/app-noads-release.aab "dist/star-dragon-$VER-noads-$S.aab"
+          cp $OUT/bundle/adsRelease/app-ads-release.aab "dist/star-dragon-$VER-ads$T-$S.aab"
           ( cd dist && sha256sum * | tee SHA256SUMS.txt )
 
       - name: 결과물 올리기 (Actions 아티팩트)
@@ -158,6 +248,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VER: ${{ needs.build.outputs.name }}
       CODE: ${{ needs.build.outputs.code }}
+      TESTADS: ${{ needs.build.outputs.testads }}
       OVERWRITE: ${{ inputs.release_overwrite }}
     steps:
       - uses: actions/download-artifact@v4
@@ -168,15 +259,21 @@ jobs:
         run: |
           set -e
           TAG="v$VER"
+          sum() { sha256sum "$1" | cut -d' ' -f1; }
+          N=$(cd dist && ls star-dragon-*-noads-debug.apk)
+          A=$(cd dist && ls star-dragon-*-ads*-debug.apk)
+          if [ "$TESTADS" = "true" ]; then ADS_NOTE="테스트 광고(Google 공개 테스트용 ID, 수익 없음). 인터넷 권한이 있어요"; else ADS_NOTE="광고 있음. 인터넷 권한이 있어요"; fi
           {
             echo "별가루 용오름 $VER 시험 설치용 APK예요. 스토어에 올린 파일이 아니에요."
             echo
-            echo "| 파일 | SHA-256 |"
-            echo "|-|-|"
-            ( cd dist && for f in *.apk; do echo "| $f | \`$(sha256sum "$f" | cut -d' ' -f1)\` |"; done )
+            echo "| 파일 | 무엇 | SHA-256 |"
+            echo "|-|-|-|"
+            echo "| $N | 광고 없음. 권한 없음, 인터넷을 쓰지 않아요 | \`$(sum "dist/$N")\` |"
+            echo "| $A | $ADS_NOTE | \`$(sum "dist/$A")\` |"
             echo
             echo "- 패키지 com.stardust.yongoreum · 버전 $VER (versionCode $CODE) · 소스 커밋 ${GITHUB_SHA::7}"
-            echo "- 서명: 저장소에 든 공개 디버그 키(시험용). 같은 키로 만든 앞 버전 위에 덮어 설치돼요."
+            echo "- 두 파일은 패키지 이름이 같아서 한 폰에 하나만 깔려요. 하나를 깐 위에 다른 하나를 깔면 바뀌어요."
+            echo "- 서명: 저장소에 든 공개 디버그 키(시험용). 1.5.0 시험 APK와 같은 키라서 그 위에 덮어 설치돼요(서명이 같은 것은 빌드에서 확인했고, 실제 폰 설치는 확인하지 못했어요)."
             echo "- **1.4.0이 깔려 있으면 먼저 지워야 해요.** 서명 키가 달라서 덮어 설치가 안 돼요. 지우면 그 폰의 기록(레벨, 도감)은 사라져요."
             echo "- 스토어용 AAB 는 여기에 올리지 않아요(Actions 아티팩트에만 있어요)."
           } > notes.md

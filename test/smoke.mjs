@@ -1,6 +1,7 @@
 // 별가루 용오름 자동 스모크 테스트
 // 게임(www/index.html)을 크롬으로 켜서 첫 실행 안내, 버튼 자리, 도감 창, 사냥 → 저장,
-// 1.4.0 저장 기록 읽기, 뒤로 가기 처리를 확인해요. 실패가 하나라도 있으면 종료 코드 1.
+// 1.4.0·1.5.0 저장 기록 읽기, 뒤로 가기 처리, 광고 다리(없을 때·가짜를 넣었을 때), 개인정보 안내 창을 확인해요.
+// 실제 광고 SDK 는 여기서 돌지 않아요. 가짜 다리(window.SDAds)로 게임 쪽 흐름만 봐요. 실패가 하나라도 있으면 종료 코드 1.
 //   node smoke.mjs            (시스템 크롬, 소프트웨어 WebGL)
 //   node smoke.mjs --headed   (눈으로 볼 때)
 import { chromium } from 'playwright-core';
@@ -37,7 +38,7 @@ const browser = await chromium.launch({
 const errors = [];
 async function open(size, init) {
   const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: 1, hasTouch: true });
-  if (init) await ctx.addInitScript(init.fn, init.arg);
+  for (const i of [].concat(init || [])) await ctx.addInitScript(i.fn, i.arg);
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(`[${size.width}x${size.height}] ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') errors.push(`[${size.width}x${size.height}] console: ${m.text()}`); });
@@ -122,6 +123,20 @@ try {
     await page.screenshot({ path: path.join(OUT, `book-${tag}.png`) });
     await page.click('#shut');
     check(`도감 닫힘 ${tag}`, await page.evaluate(() => document.getElementById('book').hidden));
+
+    // 1.6.0: 광고 다리가 없으면 광고 표시가 화면 어디에도 없음 (놀이 화면 · 도감)
+    const seenAd = [];
+    seenAd.push(await page.evaluate(() => document.body.innerText.includes('광고')));
+    await page.click('#open');
+    seenAd.push(await page.evaluate(() => document.body.innerText.includes('광고')));
+    seenAd.push((await rect(page, 'adr')).shown, (await rect(page, 'adb')).shown, (await rect(page, 'adq')).shown);
+    check(`광고 다리 없음: 광고 단추·글이 전혀 안 보임 ${tag}`, seenAd.every(v => v === false), JSON.stringify(seenAd));
+    // 개인정보 안내 창: 단추 크기, 글, 닫기 단추가 화면 안
+    await page.click('#pvo');
+    const pv = await page.evaluate(() => { const b = document.getElementById('pvc').getBoundingClientRect(), t = document.getElementById('pvt').getBoundingClientRect(); return { open: !document.getElementById('pv').hidden, text: document.getElementById('pvx').innerText, by: b.top, bb: b.bottom, bh: b.height, ty: t.top }; });
+    check(`개인정보 안내 창: 제목·닫기가 화면 안, 광고 없는 글 ${tag}`, pv.open && pv.ty >= 0 && pv.by >= 0 && pv.bb <= size.height + .5 && pv.bh >= 48 && pv.text.includes('이 기기 안에만') && pv.text.includes('광고와 결제가 없어요') && !pv.text.includes('AdMob'), JSON.stringify([Math.round(pv.ty), Math.round(pv.by), Math.round(pv.bb)]));
+    await page.screenshot({ path: path.join(OUT, `privacy-${tag}.png`) });
+    check(`뒤로 가기: 개인정보 안내 → 도감 차례로 닫힘 ${tag}`, await page.evaluate(() => { const a = window.starDragonBack() === true && document.getElementById('pv').hidden && !document.getElementById('book').hidden; const b = window.starDragonBack() === true && document.getElementById('book').hidden; return a && b && window.starDragonBack() === false; }));
     await ctx.close();
   }
 
@@ -141,7 +156,116 @@ try {
     await ctx.close();
   }
 
-  // ── 5. 오류·바깥 요청 ──
+  // ── 5. 1.5.0에서 쓰던 기록(게임 기록 + 안내를 봤다는 표시)이 그대로 읽히는지 ──
+  const save150 = { v: 1, xp: 2140, lv: 20, found: { turtle: 1, dolphin: 1, manta: 1, puffer: 1, seahorse: 1, whale: 1, wshark: 1, shark: 1, jelly: 1, octopus: 1, angler: 1, garden: 1, forest: 1, gate: 1, palace: 1 }, diet: [3.2, 6.75, 0, 1, 0, 0, 0.5, 0], eaten: [41, 77, 3, 9, 1, 2, 12, 5], form: '빙룡', forms: { '화룡': 1, '빙룡': 1 }, wish: '화룡' };
+  const seed150 = { fn: o => { try { if (!localStorage.getItem('star-dragon')) { localStorage.setItem('star-dragon', JSON.stringify(o)); localStorage.setItem('star-dragon-ui', '{"ob":1}'); } } catch {} }, arg: save150 };
+  {
+    const { ctx, page } = await open({ width: 390, height: 844 }, seed150);
+    await page.waitForTimeout(2200);
+    const st = await page.evaluate(() => ({ lv: document.getElementById('lvn').textContent, fn: document.getElementById('fn').textContent, ob: document.getElementById('ob').hidden, raw: localStorage.getItem('star-dragon'), ui: localStorage.getItem('star-dragon-ui') }));
+    check('1.5.0 기록: 레벨·모습이 그대로, 첫 안내 안 뜰', st.lv === '20' && st.fn === '빙룡' && st.ob, `레벨 ${st.lv} ${st.fn}`);
+    check('1.5.0 기록: 저장 내용·안내 표시가 한 글자도 안 바뀜', st.raw === JSON.stringify(save150) && st.ui === '{"ob":1}', st.ui);
+    await page.click('#open');
+    const dx = await page.evaluate(() => document.getElementById('dxh').textContent);
+    check('1.5.0 기록: 도감 수·노리는 용이 그대로', /만난 용 2 \/ 37/.test(dx) && dx.includes('화룡을 노리는 중'), dx.slice(0, 30));
+    await ctx.close();
+  }
+
+  // ── 6. 가짜 광고 다리: 단추 자리(화면 4종)와 보상 흐름 ──
+  // 앱(ads 갈래)이 넣어 주는 window.SDAds 를 흉내 내요. mode: ok(끝까지 봄) · close(중간에 닫음) · fail(못 띄움)
+  const fake = { fn: () => {
+    window.__ad = { mode: 'ok', ready: true, shown: 0, loads: 0 };
+    window.SDAds = {
+      isReady: () => window.__ad.ready,
+      load: () => { window.__ad.loads++; },
+      show: () => { const a = window.__ad, m = a.mode; a.shown++; setTimeout(() => { const f = window.starDragonAd; if (m === 'ok') { f('earned'); f('closed'); } else if (m === 'close') f('closed'); else if (m === 'fail') f('failed'); }, 60); },
+    };
+  } };
+  const hit = (a, b) => a.shown && b.shown && a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
+  for (const size of [{ width: 360, height: 640 }, { width: 390, height: 844 }, { width: 800, height: 360 }, { width: 1280, height: 800 }]) {
+    const tag = `${size.width}x${size.height}`;
+    const { ctx, page } = await open(size, [seed150, fake]);
+    await page.waitForTimeout(600);
+    // 놀이 화면에는 광고 단추가 없음(도감 안에만 있음) → 조이스틱·놀이 단추와 겹칠 일이 없음
+    const play = await page.evaluate(() => document.body.innerText.includes('광고'));
+    await page.click('#open');
+    const ids = ['adb', 'adl', 't0', 't1', 't2', 'again', 'help', 'shut'];
+    const rs = {}; for (const id of ids) rs[id] = await rect(page, id);
+    const bad = [];
+    if (play) bad.push('놀이 화면에 광고 글');
+    const b = rs.adb;
+    if (!b.shown) bad.push('광고 단추 안 보임'); else { if (b.h < 48 || b.w < 160) bad.push(`작음 ${Math.round(b.w)}x${Math.round(b.h)}`); if (b.x < 0 || b.y < 0 || b.x + b.w > size.width + .5 || b.y + b.h > size.height + .5) bad.push('화면 밖'); }
+    for (const id of ids.slice(1)) if (hit(b, rs[id])) bad.push(`adb·${id} 겹침`);
+    const label = await page.evaluate(() => document.getElementById('adb').innerText.replace(/\s+/g, ' '));
+    if (!/^광고/.test(label) || !label.includes('별가루 10개')) bad.push('표시 글: ' + label);
+    check(`광고 단추: '광고' 표시·크기·자리·겹침 ${tag}`, bad.length === 0, bad.join(', ') || label);
+    await page.screenshot({ path: path.join(OUT, `ad-button-${tag}.png`) });
+    // 한 번 더 묻는 칸: 두 단추가 같은 크기, 화면 안, 아래 닫기 줄과 안 겹침
+    await page.click('#adb');
+    const q = {}; for (const id of ['adb', 'adq', 'adn', 'ady', 'again', 'help', 'shut', 't0']) q[id] = await rect(page, id);
+    const bad2 = [];
+    if (q.adb.shown || !q.adq.shown) bad2.push('묻는 칸이 안 열림');
+    if (Math.abs(q.adn.w - q.ady.w) > 1 || Math.abs(q.adn.h - q.ady.h) > 1) bad2.push(`크기 다름 ${Math.round(q.adn.w)}x${Math.round(q.adn.h)} / ${Math.round(q.ady.w)}x${Math.round(q.ady.h)}`);
+    for (const id of ['adn', 'ady']) { const r = q[id]; if (r.h < 48 || r.w < 96) bad2.push(id + ' 작음'); if (r.x < 0 || r.y < 0 || r.x + r.w > size.width + .5 || r.y + r.h > size.height + .5) bad2.push(id + ' 화면 밖'); for (const o of ['again', 'help', 'shut', 't0']) if (hit(r, q[o])) bad2.push(`${id}·${o} 겹침`); }
+    if (hit(q.adn, q.ady)) bad2.push('두 단추 겹침');
+    check(`광고 묻는 칸: '안 볼래요'·'볼래요' 같은 크기·자리·겹침 ${tag}`, bad2.length === 0, bad2.join(', '));
+    await page.screenshot({ path: path.join(OUT, `ad-ask-${tag}.png`) });
+    await page.click('#adn');
+    check(`광고 묻는 칸: '안 볼래요'를 누르면 광고를 안 띄우고 원래대로 ${tag}`, await page.evaluate(() => window.__ad.shown === 0 && document.getElementById('adq').hidden && !document.getElementById('adb').hidden && !document.getElementById('book').hidden));
+    await ctx.close();
+  }
+  {
+    const size = { width: 390, height: 844 };
+    let { ctx, page } = await open(size, [seed150, fake]);
+    await page.waitForTimeout(600);
+    const state = () => page.evaluate(() => { const s = JSON.parse(localStorage.getItem('star-dragon')), u = JSON.parse(localStorage.getItem('star-dragon-ui') || '{}'); return { xp: s.xp, lv: s.lv, keys: Object.keys(s).join(','), raw: localStorage.getItem('star-dragon'), ob: u.ob, n: u.ad ? u.ad.n : 0, d: u.ad ? u.ad.d : '', shown: window.__ad.shown, loads: window.__ad.loads, book: !document.getElementById('book').hidden, row: !document.getElementById('adr').hidden, toast: document.getElementById('toast').textContent, left: document.getElementById('adl').textContent }; });
+    const watch = async mode => { await page.evaluate(m => { window.__ad.mode = m; }, mode); if (await page.evaluate(() => document.getElementById('book').hidden)) await page.click('#open'); await page.click('#adb'); await page.click('#ady'); await page.waitForTimeout(400); return state(); };
+    const s0 = await state();
+    check('광고: 단추를 누르기 전에는 광고를 한 번도 안 띄움', s0.shown === 0 && s0.raw === JSON.stringify(save150));
+    const s1 = await watch('close');
+    check('광고: 중간에 닫으면 보상 없음, 기록 그대로, 횟수도 안 줌', s1.shown === 1 && s1.raw === s0.raw && s1.n === 0 && s1.book && s1.row, JSON.stringify([s1.shown, s1.xp, s1.n]));
+    const s2 = await watch('fail');
+    check('광고: 못 띄우면 보상 없음, 기록 그대로, 알림 없이 원래 화면', s2.shown === 2 && s2.raw === s0.raw && s2.n === 0 && s2.book && s2.toast !== '별가루 10개를 받았어요', JSON.stringify([s2.shown, s2.xp, s2.n]));
+    const fakeCall = await page.evaluate(() => { window.starDragonAd('earned'); window.starDragonAd('closed'); return JSON.parse(localStorage.getItem('star-dragon')).xp; });
+    check('광고: 단추를 안 눌렀는데 온 신호로는 보상 없음', fakeCall === s0.xp);
+    const s3 = await watch('ok');
+    check('광고: 끝까지 보면 별가루 +10, 도감이 닫히고 알림이 뜰', s3.shown === 3 && s3.xp === s0.xp + 10 && !s3.book && s3.toast === '별가루 10개를 받았어요', JSON.stringify([s3.xp, s3.toast]));
+    check('광고: 보상 뒤에도 저장 형식이 같음 (v:1, 칸 이름 그대로, 횟수는 star-dragon-ui 에만)', s3.keys === Object.keys(save150).join(',') && s3.keys === 'v,xp,lv,found,diet,eaten,form,forms,wish' && s3.ob === 1 && s3.n === 1 && /^\d{4}-\d\d-\d\d$/.test(s3.d), s3.keys + ' · ui ' + JSON.stringify({ ob: s3.ob, n: s3.n, d: s3.d }));
+    const s4 = await watch('ok');
+    await page.click('#open');
+    const s4b = await state();
+    check('광고: 한 번 켠 동안 2번까지 (세 번째는 단추가 안 보임)', s4.xp === s0.xp + 20 && s4.n === 2 && s4b.book && !s4b.row, JSON.stringify([s4.xp, s4.n, s4b.row]));
+    // 앱을 다시 켬 셈: 오늘 3번째까지만
+    await page.reload(); await page.waitForFunction(() => document.getElementById('toast').className === '', null, { timeout: 60000 }); await page.waitForTimeout(600);
+    await page.click('#open');
+    const s5a = await state();
+    const s5 = await watch('ok');
+    await page.click('#open');
+    const s5b = await state();
+    check('광고: 하루 3번까지 (다시 켜면 1번 더, 그 뒤로는 단추가 안 보임)', s5a.row && /1번 더/.test(s5a.left) && s5.xp === s0.xp + 30 && s5.n === 3 && !s5b.row, JSON.stringify([s5a.left, s5.xp, s5.n, s5b.row]));
+    await page.reload(); await page.waitForFunction(() => document.getElementById('toast').className === '', null, { timeout: 60000 }); await page.waitForTimeout(600);
+    await page.click('#open');
+    const s6 = await state();
+    check('광고: 하루 횟수를 다 쓰면 다시 켜도 단추가 안 보임', !s6.row && s6.xp === s0.xp + 30);
+    // 날짜가 바뀌면 다시 보임 · 광고가 준비 안 됐으면 안 보이고 미리 받기를 부탁함
+    await page.evaluate(() => { localStorage.setItem('star-dragon-ui', JSON.stringify({ ob: 1, ad: { d: '2000-01-01', n: 3 } })); document.getElementById('shut').click(); });
+    await page.click('#open');
+    const s7 = await state();
+    await page.evaluate(() => { document.getElementById('shut').click(); window.__ad.ready = false; });
+    await page.click('#open');
+    const s8 = await state();
+    check('광고: 날이 바뀌면 다시 보이고, 광고가 준비 안 됐으면 안 보임', s7.row && !s8.row && s8.loads > s7.loads, JSON.stringify([s7.row, s8.row, s7.loads, s8.loads]));
+    // 뒤로 가기: 묻는 칸이 열려 있으면 그것만 닫음 · 개인정보 안내는 광고 빌드용 글
+    await page.evaluate(() => { document.getElementById('shut').click(); window.__ad.ready = true; });
+    await page.click('#open'); await page.click('#adb');
+    check('뒤로 가기: 광고 묻는 칸이 열려 있으면 그것만 닫음', await page.evaluate(() => window.starDragonBack() === true && document.getElementById('adq').hidden && !document.getElementById('book').hidden));
+    await page.click('#pvo');
+    const pvA = await page.evaluate(() => document.getElementById('pvx').innerText);
+    check('개인정보 안내 창: 광고 빌드에서는 광고·받는 정보 안내가 나옴', pvA.includes('Google AdMob') && pvA.includes('맞춤 광고는 나오지 않고') && !pvA.includes('광고와 결제가 없어요'), pvA.slice(0, 40));
+    await ctx.close();
+  }
+
+  // ── 7. 오류·바깥 요청 ──
   check('화면 오류·실패한 요청 없음', errors.length === 0, errors.slice(0, 5).join(' | '));
 } catch (e) {
   check('테스트가 끝까지 돌았는지', false, e.stack || e.message);
