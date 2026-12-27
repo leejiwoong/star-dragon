@@ -13,8 +13,8 @@ android {
         applicationId 'com.stardust.yongoreum'
         minSdk 24
         targetSdk 36
-        versionCode 7          // 1.4.0 설치 파일이 5, 1.5.0이 6이었어요
-        versionName '1.6.0'    // www/index.html 의 app-version 과 같아야 해요 (test/smoke.mjs 가 확인)
+        versionCode 8          // 1.4.0 설치 파일이 5, 1.5.0이 6, 1.6.0이 7이었어요
+        versionName '1.6.1'    // www/index.html 의 app-version 과 같아야 해요 (test/smoke.mjs 가 확인)
     }
 
     // 빌드 두 갈래. 패키지 이름·버전·서명 키는 같아요.

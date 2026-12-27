@@ -1,6 +1,7 @@
 // 별가루 용오름 자동 스모크 테스트
 // 게임(www/index.html)을 크롬으로 켜서 첫 실행 안내, 버튼 자리, 도감 창, 사냥 → 저장,
-// 1.4.0·1.5.0 저장 기록 읽기, 뒤로 가기 처리, 광고 다리(없을 때·가짜를 넣었을 때), 개인정보 안내 창을 확인해요.
+// 1.4.0·1.5.0 저장 기록 읽기, 뒤로 가기 처리, 광고 다리(없을 때·가짜를 넣었을 때), 개인정보 안내 창,
+// 1.6.1: 도감이 열린 채 광고가 준비되는 경우, 화면이 가려질 때 한 번 더 저장하는 안전망을 확인해요.
 // 실제 광고 SDK 는 여기서 돌지 않아요. 가짜 다리(window.SDAds)로 게임 쪽 흐름만 봐요. 실패가 하나라도 있으면 종료 코드 1.
 //   node smoke.mjs            (시스템 크롬, 소프트웨어 WebGL)
 //   node smoke.mjs --headed   (눈으로 볼 때)
@@ -262,6 +263,113 @@ try {
     await page.click('#pvo');
     const pvA = await page.evaluate(() => document.getElementById('pvx').innerText);
     check('개인정보 안내 창: 광고 빌드에서는 광고·받는 정보 안내가 나옴', pvA.includes('Google AdMob') && pvA.includes('맞춤 광고는 나오지 않고') && !pvA.includes('광고와 결제가 없어요'), pvA.slice(0, 40));
+    await ctx.close();
+  }
+
+  // ── 6-1. 1.6.1: 도감이 열려 있는 동안 광고가 준비되는 경우 ──
+  // 앱을 켜고 곧바로 도감을 열면 광고가 아직 준비 전이에요. 그 뒤 'ready' 가 오면 다시 열지 않아도 줄이 보여야 해요.
+  {
+    const size = { width: 390, height: 844 };
+    const late = { fn: () => {
+      window.__ad = { ready: false, shown: 0, loads: 0 };
+      window.SDAds = { isReady: () => window.__ad.ready, load: () => { window.__ad.loads++; }, show: () => { window.__ad.shown++; } };   // show 뒤 끝 신호는 테스트가 직접 보내요
+    } };
+    const { ctx, page } = await open(size, [seed150, late]);
+    await page.waitForTimeout(600);
+    await page.click('#open');
+    const view = () => page.evaluate(() => { const d = document.querySelector('#book>div'), li = document.querySelector('#dex li:nth-child(9)').getBoundingClientRect(); return { row: !document.getElementById('adr').hidden && document.getElementById('adb').getBoundingClientRect().height > 0, ask: !document.getElementById('adq').hidden, adr: !document.getElementById('adr').hidden, book: !document.getElementById('book').hidden, focus: document.activeElement ? document.activeElement.id : '', top: d.scrollTop, liY: Math.round(li.top), shown: window.__ad.shown, raw: localStorage.getItem('star-dragon') }; });
+    const a0 = await view();
+    await page.evaluate(() => { document.querySelector('#book>div').scrollTop = 260; });   // 도감을 조금 내려서 읽는 중
+    const a1 = await view();
+    // 준비 신호가 오고, 같은 순간에 단추 자리를 누른 셈(막 나타난 단추는 잠깐 눌리지 않아야 해요)
+    await page.evaluate(() => { window.__ad.ready = true; window.starDragonAd('ready'); document.getElementById('adb').click(); });
+    const a2 = await view();
+    check('1.6.1 광고: 도감이 열려 있는 동안 준비되면 다시 열지 않아도 광고 줄이 보임', !a0.row && a0.book && a2.row && a2.book, JSON.stringify([a0.row, a2.row]));
+    check('1.6.1 광고: 줄이 나타날 때 초점·읽던 자리가 그대로', a1.top > 0 && a2.focus === a1.focus && a1.focus === 'shut' && Math.abs(a2.liY - a1.liY) <= 1, JSON.stringify([a1.focus, a2.focus, a1.top, a2.top, a1.liY, a2.liY]));
+    check('1.6.1 광고: 막 나타난 광고 단추는 잠깐(0.8초) 눌리지 않음', a2.row && !a2.ask && a2.shown === 0);
+    await page.screenshot({ path: path.join(OUT, 'ad-late-ready-390x844.png') });
+    await page.waitForTimeout(900);
+    await page.click('#adb', { timeout: 3000 }).catch(() => {});   // 줄이 안 보이면 아래 점검이 실패로 남아요
+    const a3 = await view();
+    await page.evaluate(() => { window.starDragonAd('ready'); window.__ad.ready = false; window.starDragonAd('ready'); window.__ad.ready = true; });
+    const a4 = await view();
+    check('1.6.1 광고: 묻는 칸이 열려 있을 때 준비 신호가 와도 닫히지 않고 초점도 그대로', a3.ask && a4.ask && a4.adr && a4.focus === a3.focus && a3.focus === 'adn', JSON.stringify([a3.ask, a4.ask, a3.focus, a4.focus]));
+    await page.click('#ady', { timeout: 3000 }).catch(() => {});
+    const a5 = await view();
+    await page.evaluate(() => window.starDragonAd('ready'));
+    const a6 = await view();
+    await page.evaluate(() => window.starDragonAd('closed'));
+    const a7 = await view();
+    check('1.6.1 광고: 광고를 보는 중에는 준비 신호가 와도 줄이 안 보이고, 중간에 닫으면 보상 없이 다시 보임', a5.shown === 1 && !a5.row && !a6.row && a7.row && a7.book && a7.raw === JSON.stringify(save150), JSON.stringify([a5.shown, a5.row, a6.row, a7.row]));
+    await ctx.close();
+  }
+
+  // ── 6-2. 1.6.1: 화면이 가려지거나 떠날 때 한 번 더 저장(안전망) ──
+  // 코드로 읽으면 별가루가 바뀌는 길은 모두 그 자리에서 저장해요. 그래서 '저장이 한 번 안 된 상태'를 일부러 만들어서 봐요.
+  {
+    const size = { width: 390, height: 844 };
+    let { ctx, page } = await open(size, seed150);
+    await page.waitForTimeout(600);
+    // type: 'hidden' = 화면이 가려짐(visibilitychange) · 'pagehide' = 페이지를 떠남
+    const hide = type => page.evaluate(t => {
+      if (t === 'pagehide') { window.dispatchEvent(new PageTransitionEvent('pagehide')); return; }
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden; delete document.visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, type);
+    const stored = () => page.evaluate(() => { const raw = localStorage.getItem('star-dragon'); let o = null; try { o = JSON.parse(raw); } catch {} return { raw, xp: o && o.xp, lv: o && o.lv, forms: o && o.forms ? Object.keys(o.forms).join(',') : '', keys: o ? Object.keys(o).join(',') : '' }; });
+    // 저장이 실패하게 막아 두고 별가루를 받음 → 기록에는 안 들어감
+    const gift = n => page.evaluate(n => { const real = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'star-dragon') throw new DOMException('full', 'QuotaExceededError'); return real.call(this, k, v); }; let ok = false; try { ok = window.starDragonGift(n); } finally { Storage.prototype.setItem = real; } return ok; }, n);
+
+    await page.click('#open');
+    const ad = await page.evaluate(() => { window.starDragonAd('ready'); return { row: !document.getElementById('adr').hidden, text: document.body.innerText.includes('광고') }; });
+    check('1.6.1 광고 다리 없음: 도감이 열린 채 준비 신호가 와도 광고 줄·글이 안 보임', !ad.row && !ad.text, JSON.stringify(ad));
+    await page.click('#shut');
+
+    await hide('hidden'); await hide('pagehide');
+    const b0 = await stored();
+    check('1.6.1 저장: 달라진 것이 없으면 가려져도 기록을 다시 쓰지 않음(한 글자도 안 바뀜)', b0.raw === JSON.stringify(save150));
+    const g1 = await gift(5);
+    const b1 = await stored();
+    await hide('hidden');
+    const b2 = await stored();
+    check('1.6.1 저장: 저장되지 못한 별가루가 화면이 가려질 때 저장됨 (visibilitychange)', g1 && b1.xp === save150.xp && b2.xp === save150.xp + 5 && b2.keys === 'v,xp,lv,found,diet,eaten,form,forms,wish', JSON.stringify([b1.xp, b2.xp]));
+    const g2 = await gift(3);
+    const b3 = await stored();
+    await hide('pagehide');
+    const b4 = await stored();
+    check('1.6.1 저장: 저장되지 못한 별가루가 페이지를 떠날 때 저장됨 (pagehide)', g2 && b3.xp === save150.xp + 5 && b4.xp === save150.xp + 8, JSON.stringify([b3.xp, b4.xp]));
+    // 처음부터 다시 키우기: 레벨 1로 돌아간 기록이 가려진 뒤에도, 다시 켠 뒤에도 그대로
+    await page.click('#open'); await page.click('#again'); await page.click('#again');
+    await hide('hidden'); await hide('pagehide');
+    const b5 = await stored();
+    await page.reload(); await page.waitForFunction(() => document.getElementById('toast').className === '', null, { timeout: 60000 }); await page.waitForTimeout(600);
+    const b6 = await stored();
+    const lv6 = await page.evaluate(() => document.getElementById('lvn').textContent);
+    check("1.6.1 저장: '처음부터 다시 키우기' 뒤 가려져도·다시 켜도 레벨 1 (용 도감은 남음)", b5.lv === 1 && b5.xp === 0 && b6.lv === 1 && b6.xp === 0 && lv6 === '1' && b6.forms === '화룡,빙룡', JSON.stringify([b5.lv, b5.xp, b6.lv, lv6, b6.forms]));
+    await ctx.close();
+
+    // 저장 기록을 읽기 전에 가려지면(켜자마자 홈으로) 빈 상태로 덮어쓰지 않음
+    const early = { fn: () => { addEventListener('DOMContentLoaded', () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden;
+      window.dispatchEvent(new PageTransitionEvent('pagehide'));
+      window.__early = localStorage.getItem('star-dragon');
+    }); } };
+    ({ ctx, page } = await open(size, [seed150, early]));
+    await page.waitForTimeout(600);
+    const e = await page.evaluate(() => ({ early: window.__early, now: localStorage.getItem('star-dragon'), lv: document.getElementById('lvn').textContent }));
+    check('1.6.1 저장: 기록을 읽기 전에 가려져도 빈 상태로 덮어쓰지 않음', e.early === JSON.stringify(save150) && e.now === JSON.stringify(save150) && e.lv === '20', '레벨 ' + e.lv);
+    await ctx.close();
+
+    // 새 사용자: 아무것도 안 하고 나가면 기록이 생기지 않음(첫 안내가 다음에도 뜨게)
+    ({ ctx, page } = await open(size));
+    await page.waitForTimeout(300);
+    await hide('hidden'); await hide('pagehide');
+    check('1.6.1 저장: 새 사용자가 아무것도 안 하고 나가면 기록을 만들지 않음', await page.evaluate(() => localStorage.getItem('star-dragon') === null));
     await ctx.close();
   }
 
