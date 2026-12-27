@@ -13,7 +13,7 @@
 | 값 | 무료 (store/IAP.md A안 기준) | |
 | 광고 포함 | 아니요 | |
 | 문의 이메일 | (개발자 계정 이메일) | 필수 |
-| 개인정보처리방침 주소 | 아직 없음. PRIVACY.md 를 공개 주소로 올려야 해요(store/RELEASE.md 3장) | 필수 |
+| 개인정보처리방침 주소 | https://leejiwoong.github.io/star-dragon/privacy/ (store/RELEASE.md 3장) | 필수 |
 
 ## 2. 자세한 설명 (초안)
 

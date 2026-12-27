@@ -2,8 +2,8 @@ plugins {
     id 'com.android.application'
 }
 
-// 업로드 키는 저장소에 없어요. CI가 Secrets(SD_ANDROID_*)를 받았을 때만 환경 변수로 넘겨 줘요.
-def uploadStore = System.getenv('SD_KEYSTORE_PATH')
+// 업로드 키는 저장소에 없어요. CI가 Secrets(ANDROID_*)를 받았을 때만 환경 변수로 넘겨 줘요 (store/RELEASE.md 2장).
+def uploadStore = System.getenv('UPLOAD_KEYSTORE_PATH')
 
 android {
     namespace 'com.stardust.yongoreum'
@@ -33,9 +33,9 @@ android {
         if (uploadStore) {
             upload {
                 storeFile file(uploadStore)
-                storePassword System.getenv('SD_KEYSTORE_PASSWORD')
-                keyAlias System.getenv('SD_KEY_ALIAS')
-                keyPassword System.getenv('SD_KEY_PASSWORD')
+                storePassword System.getenv('UPLOAD_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('UPLOAD_KEY_ALIAS')
+                keyPassword System.getenv('UPLOAD_KEY_PASSWORD')
             }
         }
     }

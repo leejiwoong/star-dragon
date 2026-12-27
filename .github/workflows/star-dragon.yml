@@ -1,12 +1,16 @@
 name: 별가루 용오름 빌드
 
-# 이 가지(star-dragon-store)에 올릴 때만 돌아요. 여름방학 채집왕 빌드와는 따로예요.
-# 결과물은 Actions 아티팩트로만 올려요. Release 는 만들지 않아요
-# (이 저장소의 '최신 Release' 는 채집왕 고정 다운로드 링크가 쓰고 있어요).
+# main 에 올릴 때와 직접 돌릴 때(workflow_dispatch) 돌아요.
+# 차례: 스모크 → 시험 APK · 스토어용 AAB → 결과물 점검 → 시험 APK 프리릴리스(그 버전 릴리스가 아직 없을 때만).
 on:
   push:
-    branches: [star-dragon-store]
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      release_overwrite:
+        description: '이 버전의 프리릴리스가 이미 있어도 APK 를 다시 올려요'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,9 +48,12 @@ jobs:
     needs: smoke
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      name: ${{ steps.ver.outputs.name }}
+      code: ${{ steps.ver.outputs.code }}
     env:
-      # 업로드 키 Secrets 가 있을 때만 서명해요. 채집왕 키와 섞이지 않게 이름 앞에 SD_ 를 붙였어요.
-      HAS_UPLOAD_KEY: ${{ secrets.SD_ANDROID_KEYSTORE_B64 != '' }}
+      # 업로드 키 Secrets 가 있을 때만 서명해요 (store/RELEASE.md 2장).
+      HAS_UPLOAD_KEY: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -62,10 +69,10 @@ jobs:
       - name: 업로드 키 준비 (Secrets 가 있을 때만)
         if: env.HAS_UPLOAD_KEY == 'true'
         env:
-          KS_B64: ${{ secrets.SD_ANDROID_KEYSTORE_B64 }}
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
           echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
-          echo "SD_KEYSTORE_PATH=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+          echo "UPLOAD_KEYSTORE_PATH=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
 
       - name: 시험 설치용 APK (고정 디버그 키)
         working-directory: android
@@ -74,9 +81,9 @@ jobs:
       - name: 스토어용 AAB
         working-directory: android
         env:
-          SD_KEYSTORE_PASSWORD: ${{ secrets.SD_ANDROID_KEYSTORE_PASSWORD }}
-          SD_KEY_ALIAS: ${{ secrets.SD_ANDROID_KEY_ALIAS }}
-          SD_KEY_PASSWORD: ${{ secrets.SD_ANDROID_KEY_PASSWORD }}
+          UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew --no-daemon bundleRelease
 
       - name: 결과물 점검 (패키지 · 버전 · 대상 SDK · 권한 없음)
@@ -130,11 +137,59 @@ jobs:
           else
             cp android/app/build/outputs/bundle/release/app-release.aab "dist/star-dragon-${{ steps.ver.outputs.name }}-UNSIGNED.aab"
           fi
-          ls -l dist
+          ( cd dist && sha256sum * | tee SHA256SUMS.txt )
 
       - name: 결과물 올리기 (Actions 아티팩트)
         uses: actions/upload-artifact@v4
         with:
-          name: star-dragon-${{ steps.ver.outputs.name }}-build-${{ github.run_number }}
+          name: star-dragon-build
           path: dist
           retention-days: 30
+
+  release:
+    name: 시험 APK 프리릴리스
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VER: ${{ needs.build.outputs.name }}
+      CODE: ${{ needs.build.outputs.code }}
+      OVERWRITE: ${{ inputs.release_overwrite }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: star-dragon-build
+          path: dist
+      - name: 프리릴리스 만들기 (그 버전 릴리스가 없을 때만)
+        run: |
+          set -e
+          TAG="v$VER"
+          {
+            echo "별가루 용오름 $VER 시험 설치용 APK예요. 스토어에 올린 파일이 아니에요."
+            echo
+            echo "| 파일 | SHA-256 |"
+            echo "|-|-|"
+            ( cd dist && for f in *.apk; do echo "| $f | \`$(sha256sum "$f" | cut -d' ' -f1)\` |"; done )
+            echo
+            echo "- 패키지 com.stardust.yongoreum · 버전 $VER (versionCode $CODE) · 소스 커밋 ${GITHUB_SHA::7}"
+            echo "- 서명: 저장소에 든 공개 디버그 키(시험용). 같은 키로 만든 앞 버전 위에 덮어 설치돼요."
+            echo "- **1.4.0이 깔려 있으면 먼저 지워야 해요.** 서명 키가 달라서 덮어 설치가 안 돼요. 지우면 그 폰의 기록(레벨, 도감)은 사라져요."
+            echo "- 스토어용 AAB 는 여기에 올리지 않아요(Actions 아티팩트에만 있어요)."
+          } > notes.md
+          cat notes.md
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if [ "$OVERWRITE" = "true" ]; then
+              gh release upload "$TAG" dist/*.apk --clobber -R "$GITHUB_REPOSITORY"
+              gh release edit "$TAG" --notes-file notes.md -R "$GITHUB_REPOSITORY"
+              echo "- 프리릴리스 $TAG 의 APK 를 다시 올렸어요." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- 프리릴리스 $TAG 가 이미 있어서 그대로 뒀어요. 새 릴리스는 버전을 올리면 생겨요." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            gh release create "$TAG" dist/*.apk --prerelease --target "$GITHUB_SHA" --title "별가루 용오름 $VER (시험 설치용)" --notes-file notes.md -R "$GITHUB_REPOSITORY"
+            echo "- 프리릴리스 $TAG 를 만들었어요." >> "$GITHUB_STEP_SUMMARY"
+          fi

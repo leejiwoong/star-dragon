@@ -1,0 +1,43 @@
+name: 처리방침 웹 페이지 (GitHub Pages)
+
+# PRIVACY.md 를 웹 페이지로 바꿔 https://leejiwoong.github.io/star-dragon/privacy/ 에 올려요.
+# 게임 파일은 올리지 않아요(첫 장과 처리방침만). 스토어 '개인정보처리방침 주소' 칸에 넣을 주소예요.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'PRIVACY.md'
+      - 'tools/privacy-html.cjs'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: 처리방침 페이지 올리기
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: PRIVACY.md → 웹 페이지
+        run: node tools/privacy-html.cjs _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
