@@ -2,19 +2,30 @@
 
 달밤 바다의 이무기를 키워 서른일곱 가지 용으로 만드는 안드로이드 게임이에요. 물고기를 먹으면 자라고, 많이 먹은 물고기에 따라 다른 용으로 변해요.
 
-- 패키지 `com.stardust.yongoreum` · 지금 버전 **1.5.0** (versionCode 6) · 최소 안드로이드 7.0(SDK 24) · 대상 SDK 36
-- 권한 없음. 인터넷을 쓰지 않고, 기록은 기기 안(localStorage `star-dragon`)에만 저장돼요.
-- 스토어에는 아직 올리지 않았어요. 지금 상태는 `store/RELEASE.md` 에 있어요.
+- 패키지 `com.stardust.yongoreum` · 지금 버전 **1.6.0** (versionCode 7) · 최소 안드로이드 7.0(SDK 24) · 대상 SDK 36
+- 대상 연령: 13세 미만 포함(2026-12-27 확정). 결제 없음.
+- 빌드가 두 갈래예요. 게임 파일(`www/index.html`)은 같아요.
+
+| 갈래 | 광고 | 권한 | 인터넷 |
+|-|-|-|-|
+| `noads` | 없음(광고 코드 없음) | 0개 | 쓰지 않음 |
+| `ads` | 보상형 광고 하나(Google AdMob). 지금은 Google 공개 테스트용 ID 라 수익이 없어요 | 5개(인터넷 등, 모두 광고 SDK 가 넣어요). 광고 ID 권한 없음 | 광고를 받을 때만 |
+
+- 게임 기록은 두 갈래 모두 기기 안(localStorage `star-dragon`)에만 저장돼요.
+- 스토어에는 아직 올리지 않았어요. 지금은 전부 준비됨(초안)이에요. 상태는 `store/RELEASE.md` 에 있어요.
 
 ## 받는 곳
 
 | 무엇 | 주소 |
 |-|-|
 | 시험 설치용 APK (로그인 없이 받아요) | https://github.com/leejiwoong/star-dragon/releases |
-| 1.5.0 APK 바로 받기 | https://github.com/leejiwoong/star-dragon/releases/download/v1.5.0/star-dragon-1.5.0-debug.apk |
+| 1.6.0 광고 없음 | https://github.com/leejiwoong/star-dragon/releases/download/v1.6.0/star-dragon-1.6.0-noads-debug.apk |
+| 1.6.0 테스트 광고 | https://github.com/leejiwoong/star-dragon/releases/download/v1.6.0/star-dragon-1.6.0-ads-TESTADS-debug.apk |
+| 1.5.0 | https://github.com/leejiwoong/star-dragon/releases/download/v1.5.0/star-dragon-1.5.0-debug.apk |
 | 개인정보처리방침 | https://leejiwoong.github.io/star-dragon/privacy/ |
 
 - 시험 APK는 저장소에 든 공개 디버그 키로 서명해요. 스토어에 올리는 파일이 아니에요.
+- 1.6.0 두 파일은 패키지 이름과 서명 키가 같아서 한 폰에 하나만 깔려요. 1.5.0 시험 APK 위에는 덮어 설치돼요(서명이 같은 것은 CI 에서 확인했고, 실제 폰 설치는 확인하지 못했어요).
 - **1.4.0 위에 덮어 설치되지 않아요.** 1.4.0을 서명한 키가 이 저장소에 없어요. 1.4.0을 지운 뒤에 깔아야 하고, 지우면 그 폰의 기록(레벨, 도감)은 사라져요.
 
 ## 폴더 구조
@@ -22,12 +33,13 @@
 | 경로 | 내용 |
 |-|-|
 | `www/index.html` | 게임 전체(한 파일, 순수 WebGL) |
-| `android/` | 게임 한 장을 화면 가득 보여 주는 안드로이드 프로젝트(WebView 껍데기) |
-| `test/smoke.mjs` | 자동 스모크 테스트(크롬으로 게임을 켜서 확인) |
-| `store/` | 스토어 자료 초안: 등록 글(LISTING), 출시 순서와 상태(RELEASE), 결제 판단(IAP), 소스 내력(SOURCE), 아이콘 |
+| `android/` | 게임 한 장을 화면 가득 보여 주는 안드로이드 프로젝트(WebView 껍데기). `app/src/main` 은 함께 쓰고, `app/src/noads` · `app/src/ads` 가 갈래별 코드예요 |
+| `android/gradle.properties` | 광고 ID 두 줄(지금은 테스트용). 실제 값은 여기만 바꿔요 |
+| `test/smoke.mjs` | 자동 스모크 테스트 72개(크롬으로 게임을 켜서 확인. 광고는 가짜 다리로 흐름만 봐요) |
+| `store/` | 스토어 자료 초안: 광고 설계(ADS), 설문 답(SURVEY), 가족 정책 점검표(FAMILY), 등록 글(LISTING), 출시 순서와 상태(RELEASE), 소스 내력(SOURCE), 결정 전 결제 검토(IAP), 아이콘 |
 | `PRIVACY.md` | 개인정보처리방침. 웹 페이지는 이 파일에서 만들어요 |
 | `tools/privacy-html.cjs` | PRIVACY.md 를 웹 페이지로 바꾸는 도구 |
-| `.github/workflows/star-dragon.yml` | main 에 올릴 때: 스모크 → 시험 APK · 스토어용 AAB → 점검 → 시험 APK 프리릴리스 |
+| `.github/workflows/star-dragon.yml` | main 에 올릴 때: 스모크 → 두 갈래 시험 APK · 스토어용 AAB → 점검 → 시험 APK 프리릴리스 |
 | `.github/workflows/pages.yml` | PRIVACY.md 가 바뀌면 처리방침 웹 페이지를 다시 올려요 |
 | `star-dragon.apk` | 1.4.0 설치 파일 원본(첫 커밋). 소스를 꺼낸 근거로 남겨 뒀어요 |
 
@@ -46,20 +58,29 @@ node smoke.mjs
 이 저장소는 GitHub Actions 에서 빌드해요. main 에 올리면 아래 차례로 돌아요.
 
 1. 스모크 테스트
-2. 시험 설치용 APK(고정 디버그 키)와 스토어용 AAB
-3. 결과물 점검: 패키지 이름, 버전, 대상 SDK 36, 권한 없음, APK 안의 게임 파일이 `www/index.html` 과 같은지
-4. AAB 서명: 업로드 키 Secrets 가 있으면 서명하고, 없으면 버리는 임시 키로 서명 절차만 확인해요(올라가는 AAB 는 서명 없는 원본)
-5. 그 버전의 프리릴리스가 아직 없으면 시험 APK 를 프리릴리스로 올려요
+2. 두 갈래의 시험 설치용 APK(고정 디버그 키)와 스토어용 AAB
+3. 결과물 점검: 패키지 이름, 버전, 대상 SDK 36, 게임 파일이 `www/index.html` 과 같은지. `noads` 는 권한 0개·광고 코드 없음, `ads` 는 허용한 권한만·광고 ID 권한 없음. 두 시험 APK 의 서명이 1.5.0 과 같은지
+4. 광고 ID 가 테스트용이면 경고를 내고 파일 이름에 `TESTADS` 를 붙여요
+5. AAB 서명: 업로드 키 Secrets 가 있으면 서명하고, 없으면 버리는 임시 키로 서명 절차만 확인해요(올라가는 AAB 는 서명 없는 원본)
+6. 그 버전의 프리릴리스가 아직 없으면 시험 APK 두 개를 프리릴리스로 올려요
 
 직접 빌드하려면 JDK 21과 안드로이드 SDK(플랫폼 36)가 필요해요.
 
 ```
 cd android
-./gradlew assembleDebug     # 시험 설치용 APK
-./gradlew bundleRelease     # 스토어용 AAB (업로드 키가 없으면 서명 없음)
+./gradlew assembleNoadsDebug assembleAdsDebug     # 시험 설치용 APK 두 개
+./gradlew bundleNoadsRelease bundleAdsRelease     # 스토어용 AAB 두 개 (업로드 키가 없으면 서명 없음)
 ```
 
 업로드 키와 Secrets 이름은 `store/RELEASE.md` 2장에 있어요. 키와 비밀번호는 저장소에 넣지 않아요.
+
+## 광고 (1.6.0부터)
+
+- 2026-12-27에 인앱결제 대신 광고 수익 모델로 정했어요. 설계와 정책 근거는 `store/ADS.md` 에 있어요.
+- 광고는 보상형 하나예요. 도감에서 광고 단추를 누르고 한 번 더 '볼래요'를 눌렀을 때만 떠요. 끝까지 보면 별가루 10개(하루 3번, 앱을 한 번 켠 동안 2번까지).
+- 게임은 앱이 넣어 주는 다리 `window.SDAds` 가 있을 때만 광고 단추를 보여 줘요. 다리가 없으면(`noads`, 브라우저) 화면이 1.5.0과 같아요.
+- 실제 광고 ID 는 없어요. AdMob 가입부터는 지웅님이 직접 해야 해요(`store/ADS.md` 8장).
+- 실제 폰에서 광고가 뜨는 것은 아직 확인하지 못했어요.
 
 ## 저장소 이력
 
@@ -81,5 +102,6 @@ cd android
 ## 알아 둘 것
 
 - 소스는 1.4.0 설치 파일에서 꺼낸 것이에요. 게임을 처음 만든 Claude 아티팩트와 비교한 결과는 `store/SOURCE.md` 에 있어요(1.4.0보다 새 내용 없음).
-- 글꼴(East Sea Dokdo, Gowun Batang)은 SIL Open Font License 1.1이고, 쓰는 글자만 남겨 파일 안에 들어 있어요. 1.5.0에서 새로 넣은 글은 기기 기본 글꼴로 보여요.
+- 글꼴(East Sea Dokdo, Gowun Batang)은 SIL Open Font License 1.1이고, 쓰는 글자만 남겨 파일 안에 들어 있어요. 1.5.0부터 새로 넣은 글은 기기 기본 글꼴로 보여요.
+- 게임 규칙, 성장, 도감, 저장 형식(v:1)은 1.4.0부터 그대로예요. 1.4.0·1.5.0 기록이 그대로 읽혀요(스모크 확인).
 - 실제 폰 설치는 아직 확인하지 못했어요.

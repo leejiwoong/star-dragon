@@ -277,5 +277,5 @@ try {
 const fail = results.filter(r => !r.ok);
 fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify({ at: new Date().toISOString(), pass: results.length - fail.length, fail: fail.length, results }, null, 2));
 console.log(`\n${results.length - fail.length}/${results.length} 통과`);
-if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### 스모크 ${results.length - fail.length}/${results.length} 통과\n\n` + results.map(r => `- ${r.ok ? '✅' : '❌'} ${r.name}${r.detail ? ' · ' + r.detail.replace(/\n/g, ' ').slice(0, 160) : ''}`).join('\n') + '\n');
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### 스모크 ${results.length - fail.length}/${results.length} 통과\n\n` + results.map(r => `- ${r.ok ? '통과' : '**실패**'} · ${r.name}${r.detail ? ' · ' + r.detail.replace(/\n/g, ' ').slice(0, 160) : ''}`).join('\n') + '\n');
 process.exit(fail.length ? 1 : 0);

@@ -62,7 +62,6 @@ jobs:
         android.permission.INTERNET
         android.permission.ACCESS_NETWORK_STATE
         android.permission.WAKE_LOCK
-        android.permission.RECEIVE_BOOT_COMPLETED
         android.permission.FOREGROUND_SERVICE
         com.stardust.yongoreum.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
     steps:
@@ -152,25 +151,32 @@ jobs:
             [ -z "$P" ] && continue
             case " $ADS_ALLOWED " in *" $P "*) ;; *) echo "허용하지 않은 권한: $P"; BAD=1 ;; esac
           done < perms-ads.txt
-          [ "$BAD" = 0 ]
+          [ "$BAD" = 0 ] || { echo "점검 실패: ads 갈래에 허용하지 않은 권한이 있어요"; exit 1; }
           if grep -q -e "AD_ID" -e "ADSERVICES" perms-ads.txt; then echo "광고 ID · 광고 서비스 권한이 남아 있어요"; exit 1; fi
-          grep -qx "android.permission.INTERNET" perms-ads.txt
-          if unzip -p "$A_AAB" base/manifest/AndroidManifest.xml | grep -a -q -e "com.google.android.gms.permission.AD_ID" -e "ACCESS_ADSERVICES"; then echo "ads AAB 에 광고 ID · 광고 서비스 권한이 남아 있어요"; exit 1; fi
-          unzip -p "$A_AAB" base/manifest/AndroidManifest.xml | grep -a -q "android.permission.INTERNET"
+          fail() { echo "점검 실패: $1"; exit 1; }
+          grep -qx "android.permission.INTERNET" perms-ads.txt || fail "ads APK 에 인터넷 권한이 없어요"
+          unzip -p "$A_AAB" base/manifest/AndroidManifest.xml > aab-manifest-ads.bin
+          if grep -a -q -e "com.google.android.gms.permission.AD_ID" -e "ACCESS_ADSERVICES" aab-manifest-ads.bin; then fail "ads AAB 에 광고 ID · 광고 서비스 권한이 남아 있어요"; fi
+          grep -a -q "android.permission.INTERNET" aab-manifest-ads.bin || fail "ads AAB 에 인터넷 권한이 없어요"
           "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$A_APK" > manifest-ads.txt
-          grep -q "com.google.android.gms.ads.APPLICATION_ID" manifest-ads.txt
-          grep -q -F "$APPID" manifest-ads.txt
+          grep -q "com.google.android.gms.ads.APPLICATION_ID" manifest-ads.txt || fail "ads APK 에 광고 앱 ID 설정이 없어요"
+          grep -q -F "$APPID" manifest-ads.txt || fail "ads APK 의 광고 앱 ID 가 gradle.properties 값과 달라요"
+          echo "ads 점검 통과: 허용한 권한만 · 광고 ID 권한 없음 · 광고 앱 ID 일치"
 
           # 서명: 두 APK 가 저장소의 고정 디버그 키로 서명됐는지, 1.5.0 시험 APK 와 같은 키인지(같으면 덮어 설치할 수 있어요)
-          KEY=$(keytool -list -v -keystore android/app/star-dragon-debug.keystore -storepass android 2>/dev/null | grep -oP 'SHA256: \K\S+' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
-          cert() { "$BT/apksigner" verify --print-certs "$1" | grep -oP 'Signer #1 certificate SHA-256 digest: \K\S+'; }
-          C_N=$(cert "$N_APK"); C_A=$(cert "$A_APK")
-          echo "디버그 키 $KEY / noads $C_N / ads $C_A"
-          [ "$KEY" = "$C_N" ] && [ "$KEY" = "$C_A" ]
+          keytool -list -v -keystore android/app/star-dragon-debug.keystore -storepass android > keystore.txt 2>&1 || true
+          KEY=$(grep -oP 'SHA-?256: *\K[0-9A-Fa-f:]+' keystore.txt | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+          cert() { "$BT/apksigner" verify --print-certs "$1" > cert.txt 2>&1 || true; grep -oP 'certificate SHA-256 digest: *\K[0-9a-f]+' cert.txt | head -1; }
+          C_N=$(cert "$N_APK" || true); C_A=$(cert "$A_APK" || true)
+          echo "디버그 키 [$KEY] / noads [$C_N] / ads [$C_A]"
+          if [ -z "$KEY" ] || [ -z "$C_N" ] || [ -z "$C_A" ]; then echo "--- keytool"; head -30 keystore.txt; echo "--- apksigner"; cat cert.txt; fail "서명 인증서를 읽지 못했어요"; fi
+          [ "$KEY" = "$C_N" ] || fail "noads APK 가 고정 디버그 키로 서명되지 않았어요"
+          [ "$KEY" = "$C_A" ] || fail "ads APK 가 고정 디버그 키로 서명되지 않았어요"
           OLD_NOTE="1.5.0 시험 APK 를 받지 못해 비교하지 못했어요"
           if curl -fsSL -o "$RUNNER_TEMP/old.apk" "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.5.0/star-dragon-1.5.0-debug.apk"; then
-            C_OLD=$(cert "$RUNNER_TEMP/old.apk")
-            [ "$C_OLD" = "$C_N" ]
+            C_OLD=$(cert "$RUNNER_TEMP/old.apk" || true)
+            echo "1.5.0 시험 APK [$C_OLD]"
+            [ "$C_OLD" = "$C_N" ] || fail "1.5.0 시험 APK 와 서명 키가 달라요(덮어 설치가 안 돼요)"
             OLD_NOTE="1.5.0 시험 APK(v1.5.0 릴리스)와 서명 인증서가 같아요"
           fi
 
