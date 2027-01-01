@@ -9,3 +9,8 @@ android/local.properties
 # 업로드 키는 절대 저장소에 넣지 않아요 (고정 디버그 키 star-dragon-debug.keystore 만 예외)
 *.keystore
 !android/app/star-dragon-debug.keystore
+
+# 테스터 이름·이메일이 든 파일은 저장소에 넣지 않아요 (빈 양식 두 개만 예외)
+store/testers/*.csv
+!store/testers/tracker-template.csv
+!store/testers/calendar-template.csv

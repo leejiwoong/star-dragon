@@ -2,6 +2,10 @@ name: 별가루 용오름 빌드
 
 # main 에 올릴 때와 직접 돌릴 때(workflow_dispatch) 돌아요.
 # 차례: 스모크 → 두 갈래(noads · ads) 시험 APK · 스토어용 AAB → 결과물 점검 → 시험 APK 프리릴리스(그 버전 릴리스가 아직 없을 때만).
+# 스토어에 올릴 서명된 AAB 받는 법 (store/OWNER-STEPS.md):
+#   업로드 키 Secrets 4개(ANDROID_KEYSTORE_B64 · ANDROID_KEYSTORE_PASSWORD · ANDROID_KEY_ALIAS · ANDROID_KEY_PASSWORD)를 넣은 뒤
+#   Actions → '별가루 용오름 빌드' → Run workflow(main). 끝나면 그 실행의 Artifacts → star-dragon-build 안에
+#   star-dragon-<버전>-noads-signed.aab 가 있어요. Secrets 가 없으면 이름이 …-UNSIGNED.aab 이고 올릴 수 없어요.
 #   noads = 광고 없음, 권한 없음 · ads = Google 광고 SDK(보상형). 광고 ID 값은 android/gradle.properties 에 있어요.
 on:
   push:
@@ -90,9 +94,34 @@ jobs:
         if: env.HAS_UPLOAD_KEY == 'true'
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          set -e
+          # 값은 어디에도 찍지 않아요. 모자란 것은 이름만 알려요.
+          MISSING=""
+          [ -n "$KS_PASS" ] || MISSING="$MISSING ANDROID_KEYSTORE_PASSWORD"
+          [ -n "$KEY_ALIAS" ] || MISSING="$MISSING ANDROID_KEY_ALIAS"
+          [ -n "$KEY_PASS" ] || MISSING="$MISSING ANDROID_KEY_PASSWORD"
+          if [ -n "$MISSING" ]; then echo "::error title=업로드 키 Secrets 가 모자라요::없는 이름:$MISSING (store/RELEASE.md 2장)"; exit 1; fi
+          umask 077
+          # 줄바꿈·공백이 섞여 들어와도 풀리게 해요(Windows 에서 만든 Base64 글).
+          if ! printf '%s' "$KS_B64" | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/upload.jks" 2>/dev/null; then
+            echo "::error title=업로드 키를 풀지 못했어요::ANDROID_KEYSTORE_B64 가 Base64 글이 아니에요"; exit 1
+          fi
+          # 키 저장소가 그 비밀번호로 열리는지, 그 이름(alias)의 키가 있는지. 형식은 JKS · PKCS12 둘 다 돼요.
+          if ! keytool -list -v -keystore "$RUNNER_TEMP/upload.jks" -storepass:env KS_PASS -alias "$KEY_ALIAS" > "$RUNNER_TEMP/upload-cert.txt" 2>/dev/null; then
+            rm -f "$RUNNER_TEMP/upload-cert.txt"
+            echo "::error title=업로드 키를 열지 못했어요::ANDROID_KEYSTORE_PASSWORD 가 틀렸거나 ANDROID_KEY_ALIAS 이름의 키가 키 저장소에 없어요"; exit 1
+          fi
+          UP=$(grep -oP 'SHA-?256: *\K[0-9A-Fa-f:]+' "$RUNNER_TEMP/upload-cert.txt" | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+          rm -f "$RUNNER_TEMP/upload-cert.txt"
+          DBG=$(keytool -list -v -keystore android/app/star-dragon-debug.keystore -storepass android 2>/dev/null | grep -oP 'SHA-?256: *\K[0-9A-Fa-f:]+' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+          [ -n "$UP" ] || { echo "::error::업로드 키의 인증서를 읽지 못했어요"; exit 1; }
+          if [ "$UP" = "$DBG" ]; then echo "::error title=업로드 키가 공개 디버그 키예요::저장소에 든 시험용 디버그 키는 스토어 서명에 쓰면 안 돼요"; exit 1; fi
           echo "UPLOAD_KEYSTORE_PATH=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+          echo "UPLOAD_CERT_SHA256=$UP" >> "$GITHUB_ENV"
 
       - name: 시험 설치용 APK 두 갈래 (고정 디버그 키)
         working-directory: android
@@ -196,28 +225,17 @@ jobs:
         if: env.HAS_UPLOAD_KEY == 'true'
         run: |
           set -e
+          fail() { echo "점검 실패: $1"; exit 1; }
           for F in noads ads; do
-            jarsigner -verify android/app/build/outputs/bundle/${F}Release/app-$F-release.aab | tee verify-$F.txt
-            grep -q "jar verified" verify-$F.txt
+            AAB=android/app/build/outputs/bundle/${F}Release/app-$F-release.aab
+            jarsigner -verify "$AAB" > verify-$F.txt 2>&1 || true
+            grep -q "jar verified" verify-$F.txt || { cat verify-$F.txt; fail "$F AAB 가 서명되지 않았어요"; }
+            # 서명한 인증서가 Secrets 의 업로드 키와 같은지 (지문은 공개 정보예요. Play Console 의 '업로드 키 인증서'와 맞춰 볼 수 있어요)
+            GOT=$(keytool -printcert -jarfile "$AAB" 2>/dev/null | grep -oP 'SHA-?256: *\K[0-9A-Fa-f:]+' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+            [ -n "$GOT" ] || fail "$F AAB 의 서명 인증서를 읽지 못했어요"
+            [ "$GOT" = "$UPLOAD_CERT_SHA256" ] || fail "$F AAB 를 서명한 키가 업로드 키와 달라요"
           done
-          echo "- AAB: 업로드 키로 서명됨" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: AAB 서명 연습 (업로드 키가 없을 때 · 버리는 임시 키)
-        if: env.HAS_UPLOAD_KEY != 'true'
-        run: |
-          set -e
-          # 서명 절차가 되는지만 확인해요. 임시 키와 서명한 사본은 바로 지워요. 올라가는 AAB 는 서명 없는 원본이에요.
-          P=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)
-          keytool -genkeypair -keystore "$RUNNER_TEMP/tmp.jks" -storepass "$P" -keypass "$P" -alias tmp -keyalg RSA -keysize 2048 -validity 1 -dname "CN=throwaway" >/dev/null 2>&1
-          for F in noads ads; do
-            cp android/app/build/outputs/bundle/${F}Release/app-$F-release.aab "$RUNNER_TEMP/try.aab"
-            jarsigner -keystore "$RUNNER_TEMP/tmp.jks" -storepass "$P" -keypass "$P" "$RUNNER_TEMP/try.aab" tmp >/dev/null
-            jarsigner -verify "$RUNNER_TEMP/try.aab" | tee verify-$F.txt
-            grep -q "jar verified" verify-$F.txt
-            rm -f "$RUNNER_TEMP/try.aab"
-          done
-          rm -f "$RUNNER_TEMP/tmp.jks"
-          echo "- AAB 두 개: **서명 없음** (업로드 키 Secrets 가 아직 없어요). 임시 키 서명 연습은 둘 다 통과했고 그 파일은 지웠어요. 이 AAB 는 Play Console 에 올릴 수 없어요." >> "$GITHUB_STEP_SUMMARY"
+          echo "- AAB 두 개: **업로드 키로 서명됨** (인증서 SHA-256 \`$UPLOAD_CERT_SHA256\`). 올릴 파일은 Artifacts → star-dragon-build 의 \`star-dragon-<버전>-noads-signed.aab\` 예요." >> "$GITHUB_STEP_SUMMARY"
 
       - name: 파일 이름 정리
         env:
@@ -234,6 +252,49 @@ jobs:
           cp $OUT/bundle/noadsRelease/app-noads-release.aab "dist/star-dragon-$VER-noads-$S.aab"
           cp $OUT/bundle/adsRelease/app-ads-release.aab "dist/star-dragon-$VER-ads$T-$S.aab"
           ( cd dist && sha256sum * | tee SHA256SUMS.txt )
+
+      - name: 서명 연습 (업로드 키가 없을 때 · 러너 안에서만 만들고 버리는 임시 키)
+        if: env.HAS_UPLOAD_KEY != 'true'
+        run: |
+          set -e
+          # 실제 서명과 같은 길을 임시 키로 한 번 지나가 봐요: Base64 글 → 키 파일 → Gradle signingConfig(upload) → bundleNoadsRelease.
+          # 임시 키는 이 러너의 임시 폴더에서만 만들어 쓰고 바로 지워요. 저장하지도, 올리지도, 찍지도 않아요.
+          # 올라가는 AAB(dist)는 위에서 이미 복사해 둔 서명 없는 원본이에요. 연습으로 서명된 파일은 dist 에 들어가지 않고 지워요.
+          fail() { echo "점검 실패: $1"; exit 1; }
+          umask 077
+          R="$RUNNER_TEMP/rehearsal"; mkdir -p "$R"
+          DIST_AAB=$(ls dist/star-dragon-*-noads-UNSIGNED.aab)
+          BEFORE=$(sha256sum "$DIST_AAB" | cut -d' ' -f1)
+          export REH_PASS=$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)
+          keytool -genkeypair -keystore "$R/gen.p12" -storetype PKCS12 -storepass:env REH_PASS -keypass:env REH_PASS -alias rehearsal -keyalg RSA -keysize 2048 -validity 2 -dname "CN=star-dragon rehearsal (throwaway)" >/dev/null 2>&1 || fail "임시 키를 만들지 못했어요"
+          # Secret 과 같은 모양(Base64 글)으로 바꿨다가 실제 단계와 같은 방법으로 풀어요.
+          base64 "$R/gen.p12" > "$R/gen.b64"
+          tr -d ' \r\n\t' < "$R/gen.b64" | base64 -d > "$R/upload.jks"
+          cmp -s "$R/gen.p12" "$R/upload.jks" || fail "Base64 로 바꿨다 푼 키 파일이 원본과 달라요"
+          WANT=$(keytool -list -v -keystore "$R/upload.jks" -storepass:env REH_PASS -alias rehearsal 2>/dev/null | grep -oP 'SHA-?256: *\K[0-9A-Fa-f:]+' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+          [ -n "$WANT" ] || fail "임시 키의 인증서를 읽지 못했어요"
+          ( cd android && UPLOAD_KEYSTORE_PATH="$R/upload.jks" UPLOAD_KEYSTORE_PASSWORD="$REH_PASS" UPLOAD_KEY_ALIAS=rehearsal UPLOAD_KEY_PASSWORD="$REH_PASS" ./gradlew --no-daemon -q bundleNoadsRelease ) || fail "임시 키로 bundleNoadsRelease 가 실패했어요"
+          AAB=android/app/build/outputs/bundle/noadsRelease/app-noads-release.aab
+          jarsigner -verify "$AAB" > "$R/verify.txt" 2>&1 || true
+          grep -q "jar verified" "$R/verify.txt" || { cat "$R/verify.txt"; fail "임시 키로 만든 noads AAB 가 서명되지 않았어요"; }
+          GOT=$(keytool -printcert -jarfile "$AAB" 2>/dev/null | grep -oP 'SHA-?256: *\K[0-9A-Fa-f:]+' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+          [ "$GOT" = "$WANT" ] || fail "noads AAB 를 서명한 인증서가 임시 키와 달라요"
+          unzip -p "$AAB" base/assets/index.html | cmp - www/index.html || fail "서명한 AAB 의 게임 파일이 www/index.html 과 달라요"
+          if unzip -p "$AAB" base/manifest/AndroidManifest.xml | grep -a -q "uses-permission"; then fail "서명한 noads AAB 에 권한이 있어요"; fi
+          SIGNED_SIZE=$(stat -c%s "$AAB")
+          # 치우기: 임시 키, 서명된 연습 파일
+          rm -rf "$R" "$AAB"; unset REH_PASS
+          [ ! -e "$R" ] && [ ! -e "$AAB" ] || fail "임시 키나 연습 파일이 남아 있어요"
+          # 올릴 파일은 그대로(서명 없는 원본)인지
+          AFTER=$(sha256sum "$DIST_AAB" | cut -d' ' -f1)
+          [ "$BEFORE" = "$AFTER" ] || fail "dist 의 AAB 가 바뀌었어요"
+          if jarsigner -verify "$DIST_AAB" 2>&1 | grep -q "jar verified"; then fail "dist 의 UNSIGNED AAB 가 서명돼 있어요"; fi
+          if find dist "$RUNNER_TEMP" -maxdepth 2 \( -name '*.jks' -o -name '*.p12' \) | grep -q .; then fail "키 파일이 남아 있어요"; fi
+          echo "서명 연습 통과: 임시 키로 bundleNoadsRelease → 서명 확인 → 인증서 일치 → 임시 키와 연습 파일 삭제 (서명된 크기 $SIGNED_SIZE 바이트)"
+          {
+            echo "- AAB 두 개: **서명 없음** (업로드 키 Secrets 가 아직 없어요). 이 AAB 는 Play Console 에 올릴 수 없어요."
+            echo "- 서명 연습(noads): 러너 안에서만 만든 임시 키로 실제와 같은 길(Base64 → 키 파일 → Gradle \`bundleNoadsRelease\`)을 지나 서명·확인까지 통과했어요. 임시 키와 서명된 연습 파일은 지웠고, 올라간 파일은 서명 없는 원본이에요."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 결과물 올리기 (Actions 아티팩트)
         uses: actions/upload-artifact@v4

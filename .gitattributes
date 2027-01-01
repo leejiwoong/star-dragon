@@ -6,3 +6,4 @@ www/index.html -text
 android/gradlew text eol=lf
 *.yml text eol=lf
 *.mjs text eol=lf
+*.csv -text
