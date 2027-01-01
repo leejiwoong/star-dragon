@@ -24,7 +24,7 @@
 |-|-|-|-|
 | 개인정보처리방침 공개 주소 | 지킴 | 지킴 | https://leejiwoong.github.io/star-dragon/privacy/ (쿠키 없이 200 확인) |
 | 앱 안 개인정보 안내 | 지킴 | 지킴 | 도감 → 개인정보 안내. 빌드에 맞는 글이 나와요(스모크 확인) |
-| 처리방침의 개발자 이름·문의 창구 | **빈칸** | **빈칸** | 개발자 이름·문의 이메일이 정해지지 않았어요. 채울 곳은 store/BLANKS.md. 비공개 테스트를 열기 전에 채워야 해요 |
+| 처리방침의 개발자 이름·문의 창구 | 지킴 | 지킴 | 개발자 smartbear, 이메일 ljw1235@gmail.com (2027-01-01 확정). `PRIVACY.md` 9장과 웹 페이지에 들어 있어요. Console 의 값과 같게 넣어야 해요(store/BLANKS.md) |
 | 아이의 개인정보를 묻거나 모으지 않음 | 지킴 | 앱은 지킴. 광고 SDK 가 받는 정보는 신고 | SURVEY.md 5장 |
 | 광고 ID 를 보내지 않음 | 지킴(권한 0개) | 지킴 | 광고 ID 권한 제거(CI 확인) + 아동 처리 (https://support.google.com/googleplay/android-developer/answer/11043825, https://support.google.com/admob/answer/6219315) |
 | 기기 식별자(IMEI, MAC 등)를 보내지 않음 | 지킴 | 지킴(앱 기준) | 그런 권한이 없어요 |
@@ -64,7 +64,6 @@
 
 | 무엇 | 누가 |
 |-|-|
-| 개발자 이름 · 문의 이메일 정하기 → 처리방침 문의 칸 채우기(store/BLANKS.md, `node tools/fill-blanks.mjs`) | 이지웅 결정 → 반영 |
 | 대상 연령대 고르기(SURVEY.md 2장. 추천 6~8세, 9~12세) | 이지웅 |
 | `ads`: 실제 폰에서 5초 뒤 닫기 등 확인(ADS.md 11장) | 지웅님 폰 |
 | `ads`: 한국 법정대리인 동의 문제 확인(ADS.md 12장) | 지웅님(개인정보위 문의 또는 전문가) |

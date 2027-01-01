@@ -38,14 +38,14 @@
 | `android/` | 게임 한 장을 화면 가득 보여 주는 안드로이드 프로젝트(WebView 껍데기). `app/src/main` 은 함께 쓰고, `app/src/noads` · `app/src/ads` 가 갈래별 코드예요 |
 | `android/gradle.properties` | 광고 ID 두 줄(지금은 테스트용). 실제 값은 여기만 바꿔요 |
 | `test/smoke.mjs` | 자동 스모크 테스트 84개(크롬으로 게임을 켜서 확인. 광고는 가짜 다리로 흐름만 봐요) |
-| `store/` | 스토어 자료: 출시 점검표와 상태(RELEASE), 이지웅이 할 일(OWNER-STEPS), Console 에 붙일 글(CONSOLE), 빈칸 목록(BLANKS), 등록 글 원본(LISTING), 설문 답(SURVEY), 가족 정책 점검표(FAMILY), 그림 자료 목록(GRAPHICS), 광고 설계(ADS), 소스 내력(SOURCE), 결정 전 결제 검토(IAP) |
+| `store/` | 스토어 자료: 출시 점검표와 상태(RELEASE), 이지웅이 할 일(OWNER-STEPS), Console 에 붙일 글(CONSOLE), 이름·이메일 넣은 곳 기록(BLANKS), 등록 글 원본(LISTING), 설문 답(SURVEY), 가족 정책 점검표(FAMILY), 그림 자료 목록(GRAPHICS), 광고 설계(ADS), 소스 내력(SOURCE), 결정 전 결제 검토(IAP) |
 | `store/testers/` | 비공개 테스트 준비물: 모집 글, 테스터 안내 한 장, 14일 관리표 양식, 프로덕션 신청 메모 양식. 테스터 이름·이메일이 든 파일은 저장소에 넣지 않아요 |
 | `store/graphics/` | 스토어 그림 자료: 아이콘 512, 대표 이미지 2안, 폰 스크린샷 8장, 태블릿 스크린샷, 글 없는 원본(raw) |
 | `PRIVACY.md` | 개인정보처리방침. 웹 페이지는 이 파일에서 만들어요 |
 | `tools/privacy-html.cjs` | PRIVACY.md 를 웹 페이지로 바꾸는 도구 |
 | `tools/store-shots.mjs` · `store-compose.mjs` | 스토어 그림을 찍고 만드는 도구(손으로 돌려요. CI 에서는 안 돌아요) |
 | `tools/check-store-graphics.mjs` · `check-listing.mjs` | 스토어 그림 규격과 등록 글 점검(글자 수, 짧은 설명의 가격·홍보 낱말, CONSOLE.md 가 원본과 같은지) |
-| `tools/fill-blanks.mjs` | 개발자 이름·문의 이메일이 정해지면 문서의 빈칸을 채워요. `--write` 를 붙이지 않으면 미리 보기만 해요 |
+| `tools/fill-blanks.mjs` | 문서의 개발자 이름·문의 이메일 빈칸을 채우는 도구예요. 2027-01-01에 smartbear · ljw1235@gmail.com 으로 채웠고 지금 남은 빈칸은 0줄이에요. `--write` 를 붙이지 않으면 미리 보기만 해요 |
 | `.github/workflows/star-dragon.yml` | main 에 올릴 때: 스모크 → 두 갈래 시험 APK · 스토어용 AAB → 점검 → 시험 APK 프리릴리스 |
 | `.github/workflows/pages.yml` | PRIVACY.md 가 바뀌면 처리방침 웹 페이지를 다시 올려요 |
 | `star-dragon.apk` | 1.4.0 설치 파일 원본(첫 커밋). 소스를 꺼낸 근거로 남겨 뒀어요 |

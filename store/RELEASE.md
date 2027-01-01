@@ -1,9 +1,10 @@
 # 출시 점검표와 지금 상태 (별가루 용오름 1.6.1 · `noads`)
 
 > 2027-01-01 기준. **제출됨 0개, 승인됨 0개.** Play Console 에 앱이 아직 없어요. 아래에서 가장 앞선 상태가 '준비됨'이에요.
-> 개발자 계정(개인, 이름 smartbear)은 2026-12-31에 본인 확인을 통과했어요(이지웅이 알려 준 내용. 이 저장소에서 확인한 것은 아니에요). 전화번호 인증은 아직이에요.
+> 개발자 계정(개인, 이름 smartbear)은 2026-12-31에 본인 확인을 통과했고, 2027-01-01에 전화번호 확인도 끝났어요(전달받은 내용. 이 저장소에서 확인한 것은 아니에요). 계정 쪽에서 막힌 것은 없고 '앱 만들기'가 열려 있어요.
+> 2027-01-01 확정: 개발자 이름 **smartbear**, 문의 이메일 **ljw1235@gmail.com**. 사업자 등록 없음, 무료, 광고 없음, 결제 없음.
 > 2027-01-01 확정: 처음 올릴 빌드는 **1.6.1 `noads`**, 무료, 대한민국 먼저, 대표 이미지 1안. 대상 연령 13세 미만 포함은 2026-12-27 확정.
-> 이지웅이 누를 순서만 보려면 **store/OWNER-STEPS.md**, 채워야 할 빈칸은 **store/BLANKS.md**, Console 에 붙일 글은 **store/CONSOLE.md** 예요.
+> 이지웅이 누를 순서만 보려면 **store/OWNER-STEPS.md**, 이름 · 이메일을 넣은 곳과 Console 에 남은 칸은 **store/BLANKS.md**, Console 에 붙일 글은 **store/CONSOLE.md** 예요.
 
 상태는 네 가지로만 적어요: 준비 안 됨 · 준비됨 · 제출됨 · 승인됨.
 
@@ -14,11 +15,11 @@
 | 게임 소스 1.6.1 (versionCode 8) | 준비됨 | `www/index.html`, 태그 v1.6.1(b5a5a76), 스모크 84개 통과(CI) | |
 | 대상 API 레벨 | 준비됨 | `android/app/build.gradle`: compileSdk 36, targetSdk 36, minSdk 24. 새 앱 요건은 API 36 이상(6장) | |
 | AAB 를 만드는 길(CI · 서명 절차) | 준비됨 | `.github/workflows/star-dragon.yml` 의 build 작업. 업로드 키가 없을 때는 러너 안 임시 키로 `bundleNoadsRelease` 서명 연습까지 통과해야 끝나요 | |
-| 서명된 `noads` AAB 파일 | 준비 안 됨 | 업로드 키와 Secrets 4개가 아직 없어요. 지금 나오는 것은 `star-dragon-1.6.1-noads-UNSIGNED.aab`(올릴 수 없음) | 이지웅: 키 도우미 → Secrets → Run workflow (2장) |
+| 서명된 `noads` AAB 파일 | 준비 안 됨 | 업로드 키와 Secrets 4개가 아직 없어요. 지금 나오는 것은 `star-dragon-1.6.1-noads-UNSIGNED.aab`(올릴 수 없음) | 이지웅: 키 도우미 `setup-upload-keys.cmd` 더블클릭(2장) |
 | 시험 설치용 APK | 준비됨 | 프리릴리스 v1.6.1 의 `star-dragon-1.6.1-noads-debug.apk`. 실제 폰 설치는 확인 못 함 | 이지웅: 폰에서 확인 |
 | 스토어 그림 | 준비됨 | `store/graphics/`: 아이콘 512, 대표 이미지 1안, 폰 8장, 태블릿 16:9 4장. `node tools/check-store-graphics.mjs` 전부 '맞음'(store/GRAPHICS.md 6장) | 이지웅: 올리기 |
 | 등록 글(이름, 짧은 설명, 자세한 설명) | 준비됨 | store/LISTING.md, store/CONSOLE.md. `node tools/check-listing.mjs` 전부 '맞음' | 이지웅: 붙여 넣기 |
-| 개인정보처리방침 | 준비됨(문의 칸은 빈칸) | https://leejiwoong.github.io/star-dragon/privacy/ (HTTP 200), 원본 `PRIVACY.md`, 앱 안은 도감 → 개인정보 안내 | 이지웅: 개발자 이름 · 문의 이메일 결정(store/BLANKS.md) |
+| 개인정보처리방침 | 준비됨 | https://leejiwoong.github.io/star-dragon/privacy/ (HTTP 200), 원본 `PRIVACY.md`, 앱 안은 도감 → 개인정보 안내. 문의 칸에 smartbear · ljw1235@gmail.com (2027-01-01) | 이지웅: 주소 입력 |
 | 데이터 보안 답 | 준비됨 | store/SURVEY.md 5장: 수집 없음, 공유 없음. 근거는 권한 0개(CI 가 매번 확인) | 이지웅: 입력 |
 | 콘텐츠 등급 설문 답 | 준비됨 | store/SURVEY.md 3장 | 이지웅: 입력 |
 | 대상 연령 · 가족 정책 | 준비됨 | store/SURVEY.md 2장, store/FAMILY.md | 이지웅: 연령대 고르기(추천 6~8세, 9~12세) |
@@ -26,14 +27,25 @@
 | 인앱결제 · 광고 설정 | 준비됨(할 일 없음) | `noads` 에는 결제 코드도 광고 코드도 없어요. Console 에서 상품이나 광고 단위를 만들 일이 없어요 | |
 | 앱 접근(로그인) 안내 | 준비됨 | 로그인 없음. store/SURVEY.md 6장 | 이지웅: 입력 |
 | 테스터 준비(12명 · 14일) | 준비됨(양식만) | `store/testers/`: 모집 글, 테스터 안내, 14일 관리표. 모집한 사람은 0명 | 이지웅: 모집 |
-| 개발자 계정 | 준비 안 됨 | 본인 확인은 통과(2026-12-31, 이지웅 전달). 전화번호 인증이 남았어요 | 이지웅: 전화번호 인증 |
+| 개발자 계정 | 준비됨 | 본인 확인 통과(2026-12-31), 전화번호 확인됨(2027-01-01). 둘 다 전달받은 내용이에요 | |
 | Play Console 앱 만들기 · 내부 테스트 · 비공개 테스트 · 프로덕션 신청 | 준비 안 됨 | 앱이 없어요 | 이지웅(store/OWNER-STEPS.md) |
 | 실제 폰 확인 | 준비 안 됨 | 에뮬레이터에서만 봤어요(2026-12-27, 2027-01-01). 에뮬레이터 결과는 실제 폰 결과가 아니에요 | 이지웅: 폰에 시험 APK 설치 |
 | 광고(`ads` 갈래) | 이번 출시와 상관없음 | 테스트 광고 ID 그대로. `ads` AAB 는 올리면 안 돼요 | 나중에(store/ADS.md) |
 
 ## 2. 업로드 키와 서명
 
-키는 이지웅이 만들어요. 세 게임이 같이 쓰는 도우미 `C:\Users\misop\play-release\setup-upload-keys.ps1` 을 이지웅이 직접 돌리면 업로드 키를 만들고 Secrets 를 넣어 줘요. 키 파일과 비밀번호는 저장소 · 문서 · 대화에 적지 않아요.
+키는 이지웅이 만들어요. 세 게임이 같이 쓰는 도우미 `C:\Users\misop\play-release\setup-upload-keys.cmd` 를 이지웅이 더블클릭하면 돼요. 키 파일과 비밀번호는 저장소 · 문서 · 대화에 적지 않아요.
+
+도우미가 하는 일(도우미 설명을 전달받아 적었어요. 이 저장소 작업에서는 돌려 보지 않았어요):
+
+- 업로드 키를 `C:\Users\misop\play-upload-keys` 에 만들어요(PKCS12, 키 이름 `upload`, 비밀번호는 이지웅이 한 번 입력).
+- 이 저장소에 Secrets 4개를 넣어요. 2027-01-01 아침 기준으로는 0/4 예요.
+- '별가루 용오름 빌드'를 main 에서 직접 실행(workflow_dispatch)할지 물어봐요.
+- 끝난 실행의 아티팩트 `star-dragon-build` 를 `C:\Users\misop\play-release\aab\star-dragon\` 에 내려받을지 물어봐요.
+- 비밀이 아닌 요약을 `upload-keys-result.txt` 에 적어요.
+- 옵션: `-CheckOnly`(상태만 보기), `-FetchOnly`(내려받기만), `-Games star-dragon`(이 게임만).
+
+도우미를 쓰지 않을 때는 아래를 손으로 해요.
 
 Secrets 넣는 곳: https://github.com/leejiwoong/star-dragon/settings/secrets/actions
 
@@ -71,7 +83,7 @@ Secrets 넣는 곳: https://github.com/leejiwoong/star-dragon/settings/secrets/a
 
 - `PRIVACY.md` 를 고쳐 main 에 올리면 `.github/workflows/pages.yml` 이 웹 페이지를 다시 만들어 올려요. 웹 페이지를 따로 고치지 않아요.
 - 2027-01-01에 기준 버전 표기를 1.6.1로 고쳤어요. 내용은 2026-12-27과 같아요.
-- 문의 칸(개발자 이름, 이메일)은 아직 빈칸이에요. 채우는 곳은 store/BLANKS.md 에 있어요.
+- 2027-01-01에 문의 칸을 채웠어요: 개발자 smartbear, 이메일 ljw1235@gmail.com. 넣은 곳의 기록은 store/BLANKS.md 에 있어요.
 - 저장소를 비공개로 바꾸면 이 주소가 끊길 수 있어요(무료 요금제 기준, 확인 필요).
 
 ## 4. 빌드 결과물과 이름
@@ -93,7 +105,9 @@ Secrets 넣는 곳: https://github.com/leejiwoong/star-dragon/settings/secrets/a
 
 이지웅이 할 일은 **store/OWNER-STEPS.md** 에 차례대로 적었어요. 줄이면 이래요.
 
-1. 전화번호 인증 → 2. 키 도우미 → 3. Secrets 확인 → 4. Run workflow → 5. 서명된 AAB 받기 → 6. Console 앱 만들기 → 7. 글 · 그림 · 설문 붙여 넣기 → 8. 내부 테스트 → 9. 비공개 테스트(12명 · 14일) → 10. 프로덕션 신청 → 11. 마지막 제출.
+1. 패키지 이름 최종 확인 → 2. 키 도우미 더블클릭(키 · Secrets · 서명 빌드 · AAB 내려받기) → 3. 서명된 AAB 확인 → 4. Console 앱 만들기 → 5. 글 · 그림 붙여 넣기 → 6. 앱 콘텐츠 선언 → 7. 내부 테스트 → 8. 비공개 테스트(12명 · 14일) → 9. 프로덕션 신청 → 10. 마지막 제출.
+
+본인 확인, 전화번호 확인, 개발자 이름 · 문의 이메일 정하기는 끝났어요.
 
 광고를 켤 때는 따로예요: AdMob 가입부터 store/ADS.md 8장 차례로. 실제 광고 ID 는 `android/gradle.properties` 두 줄.
 
